@@ -87,7 +87,8 @@ def _already_sent_today(supabase, user_id: str) -> bool:
         res = supabase.table("sms_log") \
             .select("id") \
             .eq("user_id", user_id) \
-            .gte("created_at", today_str + "T00:00:00") \
+            .eq("direction", "outbound") \
+            .gte("sent_at", today_str + "T00:00:00+00:00") \
             .limit(1).execute()
         return bool(res.data)
     except Exception:
@@ -96,35 +97,30 @@ def _already_sent_today(supabase, user_id: str) -> bool:
 
 # ── Send one SMS + log it ────────────────────────────────────────────────────
 
-def _send(supabase, user_id: str, phone: str, message_type: str, body: str) -> bool:
-    """Send an SMS via Twilio and log it. Returns True on success."""
+def _log(supabase, user_id: str, sms_type: str, body: str, sid: str = "") -> None:
+    """Write to sms_log using the migration's schema (sms_type/body/direction/twilio_sid)."""
     try:
-        client = _get_twilio()
-        client.messages.create(
-            body=body,
-            from_=_from_number(),
-            to=phone,
-        )
         supabase.table("sms_log").insert({
-            "user_id":      user_id,
-            "message_type": message_type,
-            "message_body": body,
-            "status":       "sent",
+            "user_id":    user_id,
+            "sms_type":   sms_type,
+            "body":       body,
+            "direction":  "outbound",
+            "twilio_sid": sid or "",
         }).execute()
-        print(f"[SMS_DISPATCH] Sent {message_type} to {user_id[:8]}…")
-        return True
+    except Exception as e:
+        print(f"[SMS_DISPATCH] sms_log write failed for {user_id[:8]}: {e}")
+
+
+def _send(supabase, user_id: str, phone: str, message_type: str, body: str) -> bool:
+    """Send an SMS via Twilio and log it. Returns True only if Twilio accepted it."""
+    try:
+        msg = _get_twilio().messages.create(body=body, from_=_from_number(), to=phone)
     except Exception as e:
         print(f"[SMS_DISPATCH] Send failed for {user_id[:8]}: {e}")
-        try:
-            supabase.table("sms_log").insert({
-                "user_id":      user_id,
-                "message_type": message_type,
-                "message_body": body,
-                "status":       "failed",
-            }).execute()
-        except Exception:
-            pass
         return False
+    _log(supabase, user_id, message_type, body, getattr(msg, "sid", ""))
+    print(f"[SMS_DISPATCH] Sent {message_type} to {user_id[:8]}…")
+    return True
 
 
 # ── Per-user alert decision engine ───────────────────────────────────────────
@@ -168,7 +164,7 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
                     f"Drug at {drug_pct}%. Ghrelin is 2-3x normal right now — this is the hardest week."
                     f"{protein_line} You've got this. Reply STOP to opt out."
                 )
-                return ("cliff_peak", body)
+                return ("peak_window", body)
 
             if phase == "cliff_high":
                 body = (
@@ -176,7 +172,7 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
                     f"Drug level {drug_pct}% — elevated rebound risk."
                     f"{protein_line} Log today in PHI to track your progress. Reply STOP to opt out."
                 )
-                return ("cliff_high", body)
+                return ("cliff_alert", body)
 
             if days_since == 7:
                 body = (
@@ -184,7 +180,7 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
                     f"Food noise will increase as GLP-1 clears.{protein_line} "
                     f"Open PHI to see your 7-day forecast. Reply STOP to opt out."
                 )
-                return ("cliff_enter", body)
+                return ("cliff_alert", body)
 
         except (ValueError, TypeError):
             pass
@@ -192,10 +188,10 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
     # ── 2. Lab anomaly alert ──────────────────────────────────────────────────
     try:
         lab_res = supabase.table("health_markers") \
-            .select("marker_name,value,unit,recorded_at") \
+            .select("marker_name,value,unit,date,created_at") \
             .eq("user_id", user_id) \
             .in_("marker_name", ["HbA1c", "fasting_glucose", "glucose"]) \
-            .order("recorded_at", desc=True) \
+            .order("created_at", desc=True) \
             .limit(5).execute()
 
         if lab_res.data:
@@ -204,7 +200,7 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
                 value = lab.get("value")
                 # Only alert if lab is recent (within 14 days) and not yet alerted
                 try:
-                    lab_date = date.fromisoformat(str(lab.get("recorded_at", ""))[:10])
+                    lab_date = date.fromisoformat(str(lab.get("date") or lab.get("created_at") or "")[:10])
                     if (today - lab_date).days > 14:
                         continue
                 except (ValueError, TypeError):
@@ -238,12 +234,12 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
     if goal_weight:
         try:
             protein_target = round(float(goal_weight) * 0.545, 1)
-            cutoff = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
+            cutoff = (date.today() - timedelta(days=2)).isoformat()
             log_res = supabase.table("behavioral_logs") \
                 .select("id") \
                 .eq("user_id", user_id) \
-                .eq("log_type", "protein") \
-                .gte("created_at", cutoff) \
+                .ilike("metric_name", "protein") \
+                .gte("date", cutoff) \
                 .limit(1).execute()
 
             if not log_res.data:
@@ -272,7 +268,7 @@ def _decide_alert(supabase, user_id: str, profile: dict) -> Optional[tuple[str, 
             f"Open PHI to log your weight, protein, and any symptoms — "
             f"it keeps your Metabolic Shield accurate. Reply STOP to opt out."
         )
-        return ("weekly_check", body)
+        return ("weekly_brief", body)
 
     return None  # Nothing urgent today
 

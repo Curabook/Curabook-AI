@@ -171,34 +171,55 @@ def verify_otp():
 @sms_bp.route("/api/sms/opt-in", methods=["POST"])
 def sms_opt_in():
     """
-    Save a verified phone number and opt the user in to SMS alerts.
-    Requires authentication (JWT in Authorization header).
+    Verify an OTP and, if correct, save the phone number + opt the user in.
+    Requires authentication. Used by Google sign-up (onboarding) and by existing
+    users turning on alerts — a number can never be saved without proving ownership.
 
-    Body: { "phone_number": "+15550001234" }
+    Body: { "phone_number": "+447700900123", "code": "123456" }
     """
     supabase, get_user = _deps()
     user = get_user(supabase)
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    body  = (request.get_json(silent=True) or {})
-    phone = body.get("phone_number", "").strip()
+    body  = request.get_json(silent=True) or {}
+    phone = _normalize_phone(body.get("phone_number", ""))
+    code  = (body.get("code") or "").strip()
 
-    normalized = _normalize_phone(phone)
-    if not normalized:
-        return jsonify({"error": "Invalid phone number."}), 400
+    if not phone:
+        return jsonify({"error": "Enter a valid mobile number with country code."}), 400
+    if not re.match(r"^\d{4,8}$", code):
+        return jsonify({"error": "Enter the 6-digit code from your text."}), 400
+
+    try:
+        check = _twilio().verify.v2.services(_verify_sid()) \
+            .verification_checks.create(to=phone, code=code)
+    except Exception as e:
+        err = str(e)
+        print(f"[SMS] opt-in verify error: {err}")
+        if "60202" in err:
+            return jsonify({"error": "Too many attempts. Request a new code."}), 429
+        return jsonify({"error": "Verification failed. Request a new code and try again."}), 400
+    if check.status != "approved":
+        return jsonify({"error": "Incorrect code. Please try again."}), 400
 
     try:
         from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
         supabase.table("user_profiles").upsert({
-            "user_id":      user.id,
-            "phone_number": normalized,
-            "sms_opt_in":   True,
-            "sms_opt_in_at": datetime.now(timezone.utc).isoformat(),
-        }, upsert_resolution="user_id").execute()
-        return jsonify({"success": True})
+            "user_id":           user.id,
+            "phone_number":      phone,
+            "sms_opt_in":        True,
+            "sms_opt_in_at":     now,
+            "phone_verified":    True,
+            "phone_verified_at": now,
+        }, on_conflict="user_id").execute()
+        return jsonify({"success": True, "phone": _mask_phone(phone)})
     except Exception as e:
-        print(f"[SMS] opt-in DB error: {e}")
+        err = str(e)
+        print(f"[SMS] opt-in DB error: {err}")
+        if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
+            return jsonify({"error": "That number is already linked to another account."}), 409
         return jsonify({"error": "Could not save your number. Please try again."}), 500
 
 
@@ -274,10 +295,10 @@ def log_sms():
     body = request.get_json(silent=True) or {}
     try:
         supabase.table("sms_log").insert({
-            "user_id":      user.id,
-            "message_type": body.get("message_type", "unknown"),
-            "message_body": body.get("message_body", ""),
-            "status":       body.get("status", "sent"),
+            "user_id":   user.id,
+            "sms_type":  body.get("sms_type") or body.get("message_type", "unknown"),
+            "body":      body.get("body") or body.get("message_body", ""),
+            "direction": body.get("direction", "outbound"),
         }).execute()
         return jsonify({"success": True})
     except Exception as e:
@@ -297,11 +318,11 @@ def get_sms_log():
 
     try:
         res = supabase.table("sms_log") \
-            .select("message_type,message_body,status,created_at") \
+            .select("sms_type,body,direction,sent_at") \
             .eq("user_id", user.id) \
-            .order("created_at", desc=True) \
+            .order("sent_at", desc=True) \
             .limit(20).execute()
-        return jsonify(res.data or [])
+        return jsonify({"messages": res.data or []})
     except Exception as e:
         print(f"[SMS] get-log error: {e}")
-        return jsonify([])
+        return jsonify({"messages": []})

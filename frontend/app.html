@@ -1648,6 +1648,8 @@ function handleMealPhoto(input) {
         food_noise:   { q: 'Is food noise better today compared to yesterday?',    yes: 'Yes, quieter',   no: 'Still loud — what should I do' },
         weekly_brief: { q: 'Did you read your weekly PHI brief?',                  yes: 'Yes',            no: 'Show me my weekly summary' },
         lab_overdue:  { q: 'Did you schedule your blood work yet?',                yes: 'Yes, scheduled', no: 'Help me find a lab' },
+        protein_gap:  { q: 'Ready to log today\'s protein?',                      yes: 'Yes, logging now', no: 'Help me hit my protein target' },
+        lab_anomaly:  { q: 'Want a doctor brief for your latest lab flag?',        yes: 'Yes, create it', no: 'Explain this lab result' },
       };
       const def = qMap[lastOut.sms_type];
       if (!def) return;
@@ -1779,6 +1781,7 @@ function handleMealPhoto(input) {
   // ── SMS Opt-In Modal ──────────────────────────────────────────────────────
   window.openSmsOptInModal = function() {
     if ($('smsOptInModal')) return;
+    _smsSentTo = null;
     const modal = document.createElement('div');
     modal.className = 'sms-modal-backdrop';
     modal.id = 'smsOptInModal';
@@ -1795,10 +1798,16 @@ function handleMealPhoto(input) {
           <span id="smsDial" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:600;pointer-events:none;">+1</span>
           <input type="tel" id="smsPhoneInput" class="sms-modal-input" placeholder="(555) 000-0000" autocomplete="tel-national" maxlength="20">
         </div>
+        <div id="smsOtpWrap" style="display:none;margin-top:10px;">
+          <label class="sms-modal-label" for="smsOtpInput">6-digit code we texted you</label>
+          <input type="text" id="smsOtpInput" class="sms-modal-input" placeholder="000000" maxlength="6"
+            inputmode="numeric" autocomplete="one-time-code"
+            style="text-align:center;font-size:1.4rem;font-weight:700;letter-spacing:6px;">
+        </div>
         <div class="sms-modal-actions">
           <button class="sms-modal-cancel" onclick="closeSmsModal()">Cancel</button>
-          <button class="sms-modal-confirm" onclick="submitSmsOptIn()">
-            <i class="fa-solid fa-check" style="margin-right:5px;"></i>Turn on alerts
+          <button class="sms-modal-confirm" id="smsConfirmBtn" onclick="submitSmsOptIn()">
+            <i class="fa-solid fa-paper-plane" style="margin-right:5px;"></i>Send code
           </button>
         </div>
         <div class="sms-modal-note">
@@ -1817,40 +1826,62 @@ function handleMealPhoto(input) {
     if (m) m.remove();
   };
 
+  var _smsSentTo = null;   // number a code was sent to
+
   window.submitSmsOptIn = async function() {
     const inp = $('smsPhoneInput');
-    if (!inp) return;
-    const parsed = parsePhone($('smsCountry'), inp);
-    if (parsed.error) {
-      inp.style.borderColor = '#ef4444';
-      if (typeof toast === 'function') toast(parsed.error, 'err');
-      inp.focus();
+    const btn = $('smsConfirmBtn');
+    if (!inp || !btn) return;
+    const API_ROOT = 'https://api.curabook.com';
+    const fail = function(msg) { if (typeof toast === 'function') toast(msg, 'err'); };
+
+    // Step 1 — send the verification code
+    if (!_smsSentTo) {
+      const parsed = parsePhone($('smsCountry'), inp);
+      if (parsed.error) { inp.style.borderColor = '#ef4444'; fail(parsed.error); inp.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const r = await fetch(API_ROOT + '/api/sms/send-otp', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: parsed.e164 })
+        });
+        const d = await r.json().catch(function() { return {}; });
+        if (!r.ok || !d.success) throw new Error(d.error || 'Could not send code');
+        _smsSentTo = parsed.e164;
+        $('smsCountry').disabled = true; inp.disabled = true;
+        $('smsOtpWrap').style.display = 'block';
+        $('smsOtpInput').focus();
+        btn.innerHTML = '<i class="fa-solid fa-check" style="margin-right:5px;"></i>Verify &amp; turn on';
+        if (typeof toast === 'function') toast('Code sent to ' + parsed.e164, 'ok');
+      } catch(e) { btn.innerHTML = '<i class="fa-solid fa-paper-plane" style="margin-right:5px;"></i>Send code'; fail(e.message); }
+      btn.disabled = false;
       return;
     }
-    const phone = parsed.e164;
-    const btn = document.querySelector('.sms-modal-confirm');
-    if (btn) { btn.disabled = true; btn.textContent = 'Turning on…'; }
+
+    // Step 2 — server checks the code and saves the number only if it is correct
+    const code = ($('smsOtpInput').value || '').trim();
+    if (code.length < 4) { $('smsOtpInput').style.borderColor = '#ef4444'; return; }
+    btn.disabled = true; btn.textContent = 'Verifying…';
     try {
       const sb = window._sb;
       if (!sb) throw new Error('Not authenticated');
       const { data: { session } } = await sb.auth.getSession();
       if (!session) throw new Error('No session');
-      const r = await fetch('https://api.curabook.com/api/sms/opt-in', {
+      const r = await fetch(API_ROOT + '/api/sms/opt-in', {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: phone })
+        body: JSON.stringify({ phone_number: _smsSentTo, code: code })
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed');
+      const d = await r.json().catch(function() { return {}; });
+      if (!r.ok) throw new Error(d.error || 'Verification failed');
+      _smsSentTo = null;
       window.closeSmsModal();
       window.dismissSmsOptIn();
-      // Show toast — toast() is a plain global defined in script.js
-      if (typeof toast === 'function') toast('✓ SMS alerts enabled — watch for a welcome text', 'ok');
+      if (typeof toast === 'function') toast('✓ Number verified — SMS alerts are on', 'ok');
     } catch(e) {
-      if (btn) { btn.disabled = false; btn.textContent = 'Turn on alerts'; }
-      const inp2 = $('smsPhoneInput');
-      if (inp2) { inp2.style.borderColor = '#ef4444'; }
-      if (typeof toast === 'function') toast('Error: ' + e.message, 'err');
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-check" style="margin-right:5px;"></i>Verify &amp; turn on';
+      fail(e.message);
     }
   };
 

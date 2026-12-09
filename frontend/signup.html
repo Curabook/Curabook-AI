@@ -510,7 +510,7 @@
 
                 <div class="form-group">
                     <label class="form-label" for="phoneNumber">
-                        Mobile number <span class="optional" id="phoneVerifiedNote">(optional)</span>
+                        Mobile number <span class="optional" id="phoneVerifiedNote" style="color:var(--brand);font-weight:500;">Required — we'll text you a code</span>
                     </label>
                     <select id="phoneCountry" class="phone-country-select" aria-label="Country"></select>
                     <div class="phone-input-wrap">
@@ -526,11 +526,24 @@
                     </p>
                 </div>
 
+                <!-- OTP block (Google sign-up: number must be verified before continuing) -->
+                <div id="phoneOtpBlock" style="display:none;">
+                    <p id="phoneOtpStatus" class="status-msg" style="margin-bottom:8px;"></p>
+                    <label class="form-label" style="text-align:center;display:block;">Verification code</label>
+                    <input type="text" id="phoneOtpCode" class="form-input" placeholder="000000" maxlength="6"
+                        inputmode="numeric" autocomplete="one-time-code"
+                        style="text-align:center;font-size:1.6rem;font-weight:700;letter-spacing:8px;padding:12px;">
+                    <div style="text-align:center;margin-top:4px;">
+                        <button type="button" class="phone-skip-btn" id="phoneResendBtn" onclick="resendPhoneOtp()" style="width:auto;display:inline-block;">Resend code</button>
+                        <button type="button" class="phone-skip-btn" onclick="changePhoneNumber()" style="width:auto;display:inline-block;color:#9ca3af;">Change number</button>
+                    </div>
+                </div>
+
                 <div class="onboarding-nav">
                     <button class="btn-back" onclick="goToPanel('C')">← Back</button>
-                    <button class="btn-next" id="nextE" onclick="handlePhonePanel()">Enable Alerts →</button>
+                    <button class="btn-next" id="nextE" onclick="handlePhonePanel()">Send Code →</button>
                 </div>
-                <button class="phone-skip-btn" id="skipPhoneBtn" onclick="skipPhonePanel()">Skip for now — I'll set this up later</button>
+                <!-- No skip: a verified mobile number is required -->
             </div>
 
             <!-- Panel D: Plan selection — PayPal only -->
@@ -719,26 +732,97 @@ function setPhoneFromE164(sel, input, e164) {
   input.value = formatPhoneInput(best, digits.slice(best.dial.length));
 }
 
-function handlePhonePanel() {
-    // Number already OTP-verified at signup → keep it, nothing to re-enter
-    if (_pendingPhone) { ob.phoneNumber = _pendingPhone; goToPanel('D'); return; }
-    const input = document.getElementById('phoneNumber');
-    const sel   = document.getElementById('phoneCountry');
-    if ((input.value || '').replace(/\D/g,'').length === 0) { ob.phoneNumber = null; goToPanel('D'); return; }
-    const r = parsePhone(sel, input);
-    if (r.error) {
-        input.style.borderColor = '#ef4444';
-        input.style.boxShadow   = '0 0 0 3px rgba(239,68,68,.1)';
-        input.focus();
-        return;
-    }
-    ob.phoneNumber = r.e164;
-    goToPanel('D');
+let _phoneToVerify = null;   // number a code was sent to (Google sign-up path)
+let _phoneOtpSent  = false;
+
+function setPhoneOtpStatus(msg, type) {
+    const el = document.getElementById('phoneOtpStatus');
+    if (el) { el.textContent = msg || ''; el.className = 'status-msg ' + (type || ''); }
+}
+function lockPhoneInputs(lock) {
+    ['phoneCountry','phoneNumber'].forEach(id => { const e = document.getElementById(id); if (e) e.disabled = lock; });
+}
+async function sendPhoneOtp(phone) {
+    const res  = await fetch(`${API_BASE}/api/sms/send-otp`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not send code. Please try again.');
+}
+function changePhoneNumber() {
+    _phoneOtpSent = false; _phoneToVerify = null;
+    document.getElementById('phoneOtpBlock').style.display = 'none';
+    document.getElementById('phoneOtpCode').value = '';
+    setPhoneOtpStatus('', '');
+    lockPhoneInputs(false);
+    document.getElementById('nextE').textContent = 'Send Code →';
+    document.getElementById('phoneNumber').focus();
+}
+async function resendPhoneOtp() {
+    if (!_phoneToVerify) return;
+    const btn = document.getElementById('phoneResendBtn'); btn.disabled = true;
+    try { await sendPhoneOtp(_phoneToVerify); setPhoneOtpStatus('New code sent!', 'success'); }
+    catch (e) { setPhoneOtpStatus(e.message, 'error'); }
+    setTimeout(() => { btn.disabled = false; }, 30000);
 }
 
-function skipPhonePanel() {
-    ob.phoneNumber = _pendingPhone || null;
-    goToPanel('D');
+async function handlePhonePanel() {
+    // Number already OTP-verified at signup (email path) → keep it
+    if (_pendingPhone) { ob.phoneNumber = _pendingPhone; goToPanel('D'); return; }
+
+    const btn   = document.getElementById('nextE');
+    const input = document.getElementById('phoneNumber');
+    const sel   = document.getElementById('phoneCountry');
+
+    // Step 1 — validate number, send code
+    if (!_phoneOtpSent) {
+        const r = parsePhone(sel, input);
+        if (r.error) {
+            input.style.borderColor = '#ef4444';
+            input.style.boxShadow   = '0 0 0 3px rgba(239,68,68,.1)';
+            setPhoneOtpStatus('', ''); input.focus();
+            document.getElementById('phoneOtpBlock').style.display = 'block';
+            setPhoneOtpStatus(r.error, 'error');
+            return;
+        }
+        btn.disabled = true; btn.textContent = 'Sending…';
+        try {
+            await sendPhoneOtp(r.e164);
+            _phoneToVerify = r.e164; _phoneOtpSent = true;
+            lockPhoneInputs(true);
+            document.getElementById('phoneOtpBlock').style.display = 'block';
+            setPhoneOtpStatus('Code sent to ' + r.e164, 'success');
+            btn.textContent = 'Verify & Continue →';
+            document.getElementById('phoneOtpCode').focus();
+        } catch (e) {
+            document.getElementById('phoneOtpBlock').style.display = 'block';
+            setPhoneOtpStatus(e.message, 'error');
+            btn.textContent = 'Send Code →';
+        }
+        btn.disabled = false;
+        return;
+    }
+
+    // Step 2 — verify code server-side; the server saves the number only if the code is right
+    const code = (document.getElementById('phoneOtpCode').value || '').trim();
+    if (code.length < 4) { setPhoneOtpStatus('Enter the 6-digit code from your text.', 'error'); return; }
+    btn.disabled = true; btn.textContent = 'Verifying…';
+    try {
+        const res  = await fetch(`${API_BASE}/api/sms/opt-in`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _accessToken },
+            body: JSON.stringify({ phone_number: _phoneToVerify, code }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || 'Verification failed. Please try again.');
+        _pendingPhone  = _phoneToVerify;
+        ob.phoneNumber = _phoneToVerify;
+        goToPanel('D');
+    } catch (e) {
+        setPhoneOtpStatus(e.message, 'error');
+        btn.textContent = 'Verify & Continue →';
+    }
+    btn.disabled = false;
 }
 
 function selectOption(btn, field) {
@@ -815,6 +899,10 @@ async function saveOnboardingData() {
             profilePayload.phone_number  = ob.phoneNumber;
             profilePayload.sms_opt_in    = true;
             profilePayload.sms_opt_in_at = new Date().toISOString();
+            if (_pendingPhone && _pendingPhone === ob.phoneNumber) {
+                profilePayload.phone_verified    = true;
+                profilePayload.phone_verified_at = new Date().toISOString();
+            }
         } else {
             profilePayload.sms_opt_in = false;
         }
@@ -1027,6 +1115,11 @@ document.addEventListener('DOMContentLoaded', () => {
         phoneEl.addEventListener('input', function() { this.style.borderColor = ''; this.style.boxShadow = ''; });
         phoneEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') { handlePhonePanel(); } });
     }
+    const phoneOtpEl = document.getElementById('phoneOtpCode');
+    if (phoneOtpEl) phoneOtpEl.addEventListener('input', function() {
+        this.value = this.value.replace(/\D/g, '').slice(0, 6);
+        if (this.value.length === 6) handlePhonePanel();
+    });
 
     // Set max date for last dose = today
     const lastDoseEl = document.getElementById('lastDoseDate');
@@ -1217,6 +1310,8 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
                         phone_number:  _pendingPhone,
                         sms_opt_in:    true,
                         sms_opt_in_at: new Date().toISOString(),
+                        phone_verified:    true,
+                        phone_verified_at: new Date().toISOString(),
                     }, { onConflict: 'user_id' });
                 } catch(e) { /* non-fatal */ }
             }
