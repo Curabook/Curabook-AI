@@ -150,6 +150,7 @@ async function boot() {
         storage:            window.localStorage,
       }
     });
+    window._sb = _sb; // expose for home view and other inline scripts
 
     _sb.auth.onAuthStateChange(async (event, session) => {
       console.log("[AUTH]", event, session?.user?.email?.slice(0, 8) ?? "none");
@@ -695,14 +696,15 @@ const closeUserMenu = () => el("userDropdown")?.setAttribute("aria-hidden", "tru
 
 // ── Views ──────────────────────────────────────────────────────────────────
 function switchView(view) {
-  ["chat", "health", "reports"].forEach(v => {
+  ["home", "chat", "health", "reports"].forEach(v => {
     el(`view${v[0].toUpperCase() + v.slice(1)}`)?.classList.toggle("active", v === view);
     el(`nav${v[0].toUpperCase() + v.slice(1)}`)?.classList.toggle("active", v === view);
   });
   closeSidebar();
   if (view === "health") loadHealthView();
   if (view === "reports") loadReportsView();
-  setText("convTitle", { chat: "Chat with Curabook", health: "My Health", reports: "Lab Reports" }[view] || "");
+  if (view === "home" && typeof window.loadHomeView === "function") window.loadHomeView();
+  setText("convTitle", { home: "Today's Brief", chat: "Chat with PHI", health: "My Health", reports: "Lab Reports" }[view] || "");
 }
 
 async function loadHealthView() {
