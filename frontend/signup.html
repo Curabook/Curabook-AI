@@ -143,6 +143,22 @@
     .cz-preview strong { color: #b45309; display: block; margin-bottom: 3px; font-size: 13px; }
     .dose-note { font-size: 11px; color: #9ca3af; margin-top: 8px; font-style: italic; }
 
+    /* ── PHONE PANEL (Panel E) ── */
+    .phone-panel-hero { text-align:center; padding:16px 0 20px; }
+    .phone-panel-icon { font-size:2.4rem; margin-bottom:10px; }
+    .phone-input-wrap { position:relative; margin-bottom:6px; }
+    .phone-prefix { position:absolute; left:13px; top:50%; transform:translateY(-50%); font-size:14.5px; font-weight:600; color:var(--text); pointer-events:none; }
+    .phone-input-field { width:100%; padding:11px 13px 11px 36px; border:1.5px solid var(--border); border-radius:10px; font-size:14.5px; font-family:var(--font); color:var(--text); background:var(--white); outline:none; transition:border-color .2s,box-shadow .2s; }
+    .phone-input-field:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(0,188,213,.1); }
+    .phone-input-field::placeholder { color:#9ca3af; }
+    .phone-skip-btn { width:100%; background:none; border:none; font-size:13px; color:var(--muted); cursor:pointer; padding:10px; text-decoration:underline; font-family:var(--font); }
+    .phone-skip-btn:hover { color:var(--text); }
+    .phone-benefit-list { display:flex; flex-direction:column; gap:9px; margin:16px 0; }
+    .phone-benefit { display:flex; align-items:flex-start; gap:11px; padding:10px 13px; background:rgba(0,188,213,.04); border:1px solid rgba(0,188,213,.15); border-radius:9px; }
+    .phone-benefit i { color:var(--brand); font-size:.85rem; margin-top:2px; flex-shrink:0; }
+    .phone-benefit span { font-size:13px; color:var(--text); line-height:1.5; }
+    .phone-benefit span strong { font-weight:600; display:block; font-size:12.5px; }
+
     @media (max-width:900px) { .left-panel { display:none; } .right-panel { width:100%; padding:40px 24px; } }
     </style>
 </head>
@@ -178,45 +194,103 @@
     <div class="form-container">
 
         <div id="signupStep">
-            <div class="form-header">
-                <h2 class="form-title">Create your account</h2>
-                <p class="form-sub">Already have one? <a href="/login">Sign in</a></p>
-            </div>
-            <p id="status-msg" class="status-msg"></p>
 
-            <div class="name-row">
-                <div class="form-group">
-                    <label class="form-label" for="firstName">First name</label>
-                    <input type="text" id="firstName" class="form-input" placeholder="Sarah" autocomplete="given-name">
+            <!-- Step 1: Account details form -->
+            <div id="signupForm">
+                <div class="form-header">
+                    <h2 class="form-title">Create your account</h2>
+                    <p class="form-sub">Already have one? <a href="/login">Sign in</a></p>
+                </div>
+                <p id="status-msg" class="status-msg"></p>
+
+                <div class="name-row">
+                    <div class="form-group">
+                        <label class="form-label" for="firstName">First name</label>
+                        <input type="text" id="firstName" class="form-input" placeholder="Sarah" autocomplete="given-name">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="lastName">Last name</label>
+                        <input type="text" id="lastName" class="form-input" placeholder="M." autocomplete="family-name">
+                    </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="lastName">Last name</label>
-                    <input type="text" id="lastName" class="form-input" placeholder="M." autocomplete="family-name">
+                    <label class="form-label" for="email">Email address</label>
+                    <input type="email" id="email" class="form-input" placeholder="you@example.com" autocomplete="email" spellcheck="false">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="signupPhone">
+                        Mobile number
+                        <span style="font-size:11px;color:var(--brand);font-weight:500;margin-left:4px;">Required for alerts &amp; verification</span>
+                    </label>
+                    <div class="phone-input-wrap">
+                        <span class="phone-prefix">+1</span>
+                        <input type="tel" id="signupPhone" class="phone-input-field"
+                            placeholder="(555) 000-0000"
+                            maxlength="14"
+                            autocomplete="tel">
+                    </div>
+                    <p style="font-size:11.5px;color:var(--muted);margin-top:5px;">
+                        <i class="fa-solid fa-shield-halved" style="font-size:10px;color:var(--brand)"></i>
+                        We'll send a 6-digit code to verify. Used for cliff alerts &amp; account recovery.
+                    </p>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="password">Password</label>
+                    <input type="password" id="password" class="form-input" placeholder="At least 8 characters" autocomplete="new-password">
+                    <p class="password-hint">At least 8 characters with a mix of letters and numbers</p>
+                </div>
+                <div class="terms-row">
+                    <input type="checkbox" id="termsCheck">
+                    <span>I agree to the <a href="/terms" target="_blank">Terms of Service</a> and <a href="/privacy" target="_blank">Privacy Policy</a>. I consent to Curabook PHI processing my health data as described. My data will be anonymized before AI processing and never sold.</span>
+                </div>
+                <button id="signupBtn" class="btn-primary">Send Verification Code →</button>
+                <div class="divider">or</div>
+                <button id="googleBtn" class="btn-google">
+                    <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google">
+                    Continue with Google
+                </button>
+                <div class="compliance-strip">
+                    <i class="fa-solid fa-shield-halved"></i>
+                    Free to start &nbsp;·&nbsp; No credit card &nbsp;·&nbsp; AES-256 encrypted
                 </div>
             </div>
-            <div class="form-group">
-                <label class="form-label" for="email">Email address</label>
-                <input type="email" id="email" class="form-input" placeholder="you@example.com" autocomplete="email" spellcheck="false">
+
+            <!-- Step 2: OTP verification (shown after Send Code) -->
+            <div id="otpStep" style="display:none;animation:fadeIn .35s ease;">
+                <div class="form-header">
+                    <h2 class="form-title">Verify your number</h2>
+                    <p class="form-sub" id="otpSubtext">Enter the 6-digit code we sent you.</p>
+                </div>
+                <p id="otp-status-msg" class="status-msg"></p>
+
+                <div style="text-align:center;margin-bottom:24px;">
+                    <div style="font-size:2.5rem;margin-bottom:8px;">📱</div>
+                    <p style="font-size:14px;color:var(--muted);line-height:1.6;" id="otpSentTo">Code sent to your number.</p>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" style="text-align:center;display:block;">Verification code</label>
+                    <input type="text" id="otpCode" class="form-input"
+                        placeholder="000000"
+                        maxlength="6"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        style="text-align:center;font-size:2rem;font-weight:700;letter-spacing:8px;padding:14px;">
+                </div>
+
+                <button id="verifyOtpBtn" class="btn-primary" style="margin-bottom:12px;">Verify &amp; Create Account →</button>
+
+                <div style="text-align:center;">
+                    <button id="resendOtpBtn" class="phone-skip-btn" style="font-size:13px;">
+                        Didn't get it? Resend code
+                    </button>
+                    <br>
+                    <button onclick="backToSignupForm()" class="phone-skip-btn" style="font-size:12px;color:#9ca3af;">
+                        ← Change phone number
+                    </button>
+                </div>
             </div>
-            <div class="form-group">
-                <label class="form-label" for="password">Password</label>
-                <input type="password" id="password" class="form-input" placeholder="At least 8 characters" autocomplete="new-password">
-                <p class="password-hint">At least 8 characters with a mix of letters and numbers</p>
-            </div>
-            <div class="terms-row">
-                <input type="checkbox" id="termsCheck">
-                <span>I agree to the <a href="/terms" target="_blank">Terms of Service</a> and <a href="/privacy" target="_blank">Privacy Policy</a>. I consent to Curabook PHI processing my health data as described. My data will be anonymized before AI processing and never sold.</span>
-            </div>
-            <button id="signupBtn" class="btn-primary">Create Free Account</button>
-            <div class="divider">or</div>
-            <button id="googleBtn" class="btn-google">
-                <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google">
-                Continue with Google
-            </button>
-            <div class="compliance-strip">
-                <i class="fa-solid fa-shield-halved"></i>
-                Free to start &nbsp;·&nbsp; No credit card &nbsp;·&nbsp; AES-256 encrypted
-            </div>
+
         </div>
 
         <div id="onboardingStep">
@@ -226,6 +300,7 @@
                 <div class="op-dot" id="dot2"></div>
                 <div class="op-dot" id="dot3"></div>
                 <div class="op-dot" id="dot4"></div>
+                <div class="op-dot" id="dot5"></div>
             </div>
 
             <!-- Panel 0: Consent (Google OAuth users only — email users accepted on signup form) -->
@@ -403,8 +478,54 @@
                 </div>
                 <div class="onboarding-nav">
                     <button class="btn-back" onclick="goToPanel('B')">← Back</button>
-                    <button class="btn-next" id="nextC" onclick="goToPanel('D')" disabled>Continue →</button>
+                    <button class="btn-next" id="nextC" onclick="goToPanel('E')" disabled>Continue →</button>
                 </div>
+            </div>
+
+            <!-- Panel E: Phone number (optional — proactive SMS alerts) -->
+            <div id="panelE" style="display:none">
+                <div class="onboarding-header">
+                    <h2>Stay ahead of the cliff</h2>
+                    <p>PHI can text you before rebound symptoms hit — not after.</p>
+                </div>
+
+                <div class="phone-benefit-list">
+                    <div class="phone-benefit">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <span><strong>Cliff risk alerts</strong>When your drug clearance enters the danger window, we'll text you.</span>
+                    </div>
+                    <div class="phone-benefit">
+                        <i class="fa-solid fa-dumbbell"></i>
+                        <span><strong>Daily protein reminders</strong>Hit your Muscle Defense target — the #1 way to hold your results.</span>
+                    </div>
+                    <div class="phone-benefit">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span><strong>Lab anomaly heads-up</strong>Unusual HbA1c or glucose patterns flagged before your next appointment.</span>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="phoneNumber">
+                        Mobile number <span class="optional">(US, optional)</span>
+                    </label>
+                    <div class="phone-input-wrap">
+                        <span class="phone-prefix">+1</span>
+                        <input type="tel" id="phoneNumber" class="phone-input-field"
+                            placeholder="(555) 000-0000"
+                            maxlength="14"
+                            autocomplete="tel">
+                    </div>
+                    <p style="font-size:11.5px;color:var(--muted);margin-top:5px;">
+                        <i class="fa-solid fa-lock" style="font-size:10px;color:var(--brand)"></i>
+                        Standard SMS rates apply. We never share your number. Reply STOP anytime.
+                    </p>
+                </div>
+
+                <div class="onboarding-nav">
+                    <button class="btn-back" onclick="goToPanel('C')">← Back</button>
+                    <button class="btn-next" id="nextE" onclick="handlePhonePanel()">Enable Alerts →</button>
+                </div>
+                <button class="phone-skip-btn" onclick="skipPhonePanel()">Skip for now — I'll set this up later</button>
             </div>
 
             <!-- Panel D: Plan selection — PayPal only -->
@@ -455,7 +576,7 @@
                 </div>
 
                 <div class="onboarding-nav">
-                    <button class="btn-back" onclick="goToPanel('C')">← Back</button>
+                    <button class="btn-back" onclick="goToPanel('E')">← Back</button>
                     <button class="btn-next" id="finishBtn" onclick="finishOnboarding()">Continue →</button>
                 </div>
             </div>
@@ -485,7 +606,7 @@ let supabaseClient = null;
 let _userId        = null;
 let _accessToken   = null;
 
-const ob = { glp1Status: null, goalWeight: null, currentWeight: null, concern: null, stopReason: null, plan: 'monthly' };
+const ob = { glp1Status: null, goalWeight: null, currentWeight: null, concern: null, stopReason: null, plan: 'monthly', phoneNumber: null };
 
 function initSupabase() {
     supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -508,12 +629,42 @@ async function handleConsentAgree() {
 }
 
 function goToPanel(panel) {
-    ['0','A','B','C','D'].forEach(p => {
+    ['0','A','B','C','E','D'].forEach(p => {
         const el = document.getElementById('panel' + p);
         if (el) el.style.display = p === panel ? 'block' : 'none';
     });
-    const idx = {'0':0,'A':1,'B':2,'C':3,'D':4}[panel];
+    const idx = {'0':0,'A':1,'B':2,'C':3,'E':4,'D':5}[panel];
     document.querySelectorAll('.op-dot').forEach((dot, i) => dot.classList.toggle('active', i <= idx));
+}
+
+function formatPhoneNumber(val) {
+    // Format as (555) 000-0000
+    const digits = val.replace(/\D/g, '').slice(0, 10);
+    if (digits.length <= 3) return digits;
+    if (digits.length <= 6) return '(' + digits.slice(0,3) + ') ' + digits.slice(3);
+    return '(' + digits.slice(0,3) + ') ' + digits.slice(3,6) + '-' + digits.slice(6);
+}
+
+function handlePhonePanel() {
+    const input = document.getElementById('phoneNumber');
+    const rawVal = (input?.value || '').replace(/\D/g,'');
+    if (rawVal.length > 0 && rawVal.length < 10) {
+        input.style.borderColor = '#ef4444';
+        input.style.boxShadow   = '0 0 0 3px rgba(239,68,68,.1)';
+        input.focus();
+        return;
+    }
+    if (rawVal.length === 10) {
+        ob.phoneNumber = '+1' + rawVal;
+    } else {
+        ob.phoneNumber = null;
+    }
+    goToPanel('D');
+}
+
+function skipPhonePanel() {
+    ob.phoneNumber = null;
+    goToPanel('D');
 }
 
 function selectOption(btn, field) {
@@ -585,6 +736,14 @@ async function saveOnboardingData() {
         if (ob.currentWeight) profilePayload.current_weight_lbs = ob.currentWeight;
         const fn = localStorage.getItem('phi_pending_firstname');
         if (fn) profilePayload.first_name = fn;
+        // Phone number & SMS opt-in
+        if (ob.phoneNumber) {
+            profilePayload.phone_number  = ob.phoneNumber;
+            profilePayload.sms_opt_in    = true;
+            profilePayload.sms_opt_in_at = new Date().toISOString();
+        } else {
+            profilePayload.sms_opt_in = false;
+        }
         await supabaseClient.from('user_profiles').upsert(profilePayload, { onConflict: 'user_id' });
 
         // Also call backend onboarding endpoint for memory injection
@@ -638,6 +797,9 @@ async function saveOnboardingData() {
         }
         if (ob.expectedStopDate) {
             facts.push(`User is tapering GLP-1, expected last dose: ${ob.expectedStopDate}`);
+        }
+        if (ob.phoneNumber) {
+            facts.push(`User opted in to SMS alerts at signup with phone ${ob.phoneNumber}`);
         }
         if (ob.stopReason) {
             const stopLabels = {
@@ -783,6 +945,32 @@ document.addEventListener('DOMContentLoaded', () => {
     if (cwEl) cwEl.addEventListener('input', updatePanelBPreview);
     if (gwEl) gwEl.addEventListener('input', updatePanelBPreview);
 
+    // Phone number auto-format — signup form field
+    const signupPhoneEl = document.getElementById('signupPhone');
+    if (signupPhoneEl) {
+        signupPhoneEl.addEventListener('input', function() {
+            this.value = formatPhoneNumber(this.value);
+        });
+    }
+
+    // Phone number auto-format — onboarding panel E field
+    const phoneEl = document.getElementById('phoneNumber');
+    if (phoneEl) {
+        phoneEl.addEventListener('input', function() {
+            const formatted = formatPhoneNumber(this.value);
+            this.value = formatted;
+            // Reset border on valid input
+            const digits = this.value.replace(/\D/g,'');
+            if (digits.length === 0 || digits.length === 10) {
+                this.style.borderColor = '';
+                this.style.boxShadow   = '';
+            }
+        });
+        phoneEl.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') { handlePhonePanel(); }
+        });
+    }
+
     // Set max date for last dose = today
     const lastDoseEl = document.getElementById('lastDoseDate');
     if (lastDoseEl) lastDoseEl.max = new Date().toISOString().split('T')[0];
@@ -826,24 +1014,120 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// ── Email/password signup ──────────────────────────────────────────────────
-document.getElementById('signupBtn').addEventListener('click', async () => {
-    const firstName = document.getElementById('firstName').value.trim();
-    const lastName  = document.getElementById('lastName').value.trim();
-    const email     = document.getElementById('email').value.trim();
-    const password  = document.getElementById('password').value;
-    const terms     = document.getElementById('termsCheck');
-    const btn       = document.getElementById('signupBtn');
+// ── Shared state for OTP flow ─────────────────────────────────────────────────
+let _pendingPhone = null;  // E.164 phone waiting for OTP verification
 
-    if (!email || !password) { setStatus('Please enter your email and password.', 'error'); return; }
+function setOtpStatus(msg, type = '') {
+    const el = document.getElementById('otp-status-msg');
+    if (el) { el.textContent = msg; el.className = 'status-msg ' + type; }
+}
+
+function backToSignupForm() {
+    document.getElementById('otpStep').style.display   = 'none';
+    document.getElementById('signupForm').style.display = 'block';
+    setStatus('', '');
+    setOtpStatus('', '');
+}
+
+// ── Step 1: Send OTP ─────────────────────────────────────────────────────────
+document.getElementById('signupBtn').addEventListener('click', async () => {
+    const firstName   = document.getElementById('firstName').value.trim();
+    const lastName    = document.getElementById('lastName').value.trim();
+    const email       = document.getElementById('email').value.trim();
+    const password    = document.getElementById('password').value;
+    const terms       = document.getElementById('termsCheck');
+    const btn         = document.getElementById('signupBtn');
+    const rawPhone    = (document.getElementById('signupPhone')?.value || '').replace(/\D/g,'');
+
+    if (!firstName)          { setStatus('Please enter your first name.', 'error'); return; }
+    if (!email)              { setStatus('Please enter your email address.', 'error'); return; }
+    if (!password)           { setStatus('Please enter a password.', 'error'); return; }
     if (password.length < 8) { setStatus('Password must be at least 8 characters.', 'error'); return; }
-    if (!terms.checked)      { setStatus('Please accept the Terms and Privacy Policy.', 'error'); return; }
+    if (rawPhone.length !== 10) {
+        setStatus('A US mobile number is required for verification and alerts.', 'error');
+        document.getElementById('signupPhone')?.focus();
+        return;
+    }
+    if (!terms.checked) { setStatus('Please accept the Terms and Privacy Policy.', 'error'); return; }
+
+    const phoneE164 = '+1' + rawPhone;
+    _pendingPhone   = phoneE164;
+    ob.phoneNumber  = phoneE164;
 
     btn.disabled  = true;
-    btn.innerHTML = '<span class="spinner"></span> Creating account…';
+    btn.innerHTML = '<span class="spinner"></span> Sending code…';
     setStatus('', '');
 
     try {
+        const res  = await fetch(`${API_BASE}/api/sms/send-otp`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ phone: phoneE164 }),
+        });
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+            setStatus(data.error || 'Could not send code. Please try again.', 'error');
+            btn.disabled  = false;
+            btn.innerHTML = 'Send Verification Code →';
+            return;
+        }
+
+        // Show OTP step
+        const formatted = formatPhoneNumber(rawPhone);
+        document.getElementById('otpSentTo').textContent = `Code sent to +1 ${formatted}`;
+        document.getElementById('signupForm').style.display = 'none';
+        document.getElementById('otpStep').style.display    = 'block';
+        document.getElementById('otpCode')?.focus();
+
+        // Store form data for account creation after OTP confirmed
+        try {
+            sessionStorage.setItem('phi_signup_pending', JSON.stringify({ firstName, lastName, email, password }));
+        } catch(e) {}
+
+    } catch (err) {
+        setStatus('Network error. Please check your connection.', 'error');
+        btn.disabled  = false;
+        btn.innerHTML = 'Send Verification Code →';
+    }
+});
+
+// ── Step 2: Verify OTP → Create account ──────────────────────────────────────
+document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
+    const code = (document.getElementById('otpCode')?.value || '').trim();
+    const btn  = document.getElementById('verifyOtpBtn');
+
+    if (!code || code.length < 4) { setOtpStatus('Enter the 6-digit code from your text.', 'error'); return; }
+    if (!_pendingPhone)           { setOtpStatus('Session expired. Please start over.', 'error'); backToSignupForm(); return; }
+
+    btn.disabled  = true;
+    btn.innerHTML = '<span class="spinner"></span> Verifying…';
+    setOtpStatus('', '');
+
+    try {
+        // Verify OTP
+        const verRes  = await fetch(`${API_BASE}/api/sms/verify-otp`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ phone: _pendingPhone, code }),
+        });
+        const verData = await verRes.json();
+
+        if (!verData.verified) {
+            setOtpStatus(verData.error || 'Incorrect code. Please try again.', 'error');
+            btn.disabled  = false;
+            btn.innerHTML = 'Verify &amp; Create Account →';
+            return;
+        }
+
+        // OTP confirmed — now create the Supabase account
+        setOtpStatus('Phone verified! Creating your account…', 'success');
+        btn.innerHTML = '<span class="spinner"></span> Creating account…';
+
+        let formData = { firstName: '', lastName: '', email: '', password: '' };
+        try { formData = JSON.parse(sessionStorage.getItem('phi_signup_pending') || '{}'); } catch(e) {}
+        const { firstName, lastName, email, password } = formData;
+
         const { data, error } = await supabaseClient.auth.signUp({
             email, password,
             options: {
@@ -853,9 +1137,9 @@ document.getElementById('signupBtn').addEventListener('click', async () => {
         });
 
         if (error) {
-            setStatus(error.message, 'error');
+            setOtpStatus(error.message, 'error');
             btn.disabled  = false;
-            btn.innerHTML = 'Create Free Account';
+            btn.innerHTML = 'Verify &amp; Create Account →';
             return;
         }
 
@@ -867,23 +1151,72 @@ document.getElementById('signupBtn').addEventListener('click', async () => {
 
         if (data.session) {
             _accessToken = data.session.access_token;
-            setStatus('Saving your preferences…', 'success');
+            setOtpStatus('Saving your profile…', 'success');
             await saveConsentToBackend(_accessToken);
-            setStatus('', '');
-            document.getElementById('signupStep').style.display  = 'none';
+            // Save verified phone to user_profiles
+            if (_pendingPhone && _userId) {
+                try {
+                    await supabaseClient.from('user_profiles').upsert({
+                        user_id:       _userId,
+                        phone_number:  _pendingPhone,
+                        sms_opt_in:    true,
+                        sms_opt_in_at: new Date().toISOString(),
+                    }, { onConflict: 'user_id' });
+                } catch(e) { /* non-fatal */ }
+            }
+            // Pre-fill panel E phone input
+            const panelEPhone = document.getElementById('phoneNumber');
+            if (panelEPhone && _pendingPhone) panelEPhone.value = formatPhoneNumber(_pendingPhone.slice(2));
+
+            setOtpStatus('', '');
+            document.getElementById('signupStep').style.display    = 'none';
             document.getElementById('onboardingStep').style.display = 'block';
         } else {
             // Email confirmation required
-            document.getElementById('signupStep').style.display  = 'none';
-            document.getElementById('successState').style.display = 'block';
+            document.getElementById('signupStep').style.display   = 'none';
+            document.getElementById('successState').style.display  = 'block';
             if (firstName) document.getElementById('successTitle').textContent = `Almost there, ${firstName}!`;
             document.getElementById('successEmail').textContent = email;
         }
+
     } catch (err) {
-        setStatus('Something went wrong. Please try again.', 'error');
+        setOtpStatus('Something went wrong. Please try again.', 'error');
         btn.disabled  = false;
-        btn.innerHTML = 'Create Free Account';
+        btn.innerHTML = 'Verify &amp; Create Account →';
     }
+});
+
+// ── Resend OTP ────────────────────────────────────────────────────────────────
+document.getElementById('resendOtpBtn').addEventListener('click', async () => {
+    if (!_pendingPhone) return;
+    const btn = document.getElementById('resendOtpBtn');
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    setOtpStatus('', '');
+    try {
+        const res = await fetch(`${API_BASE}/api/sms/send-otp`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ phone: _pendingPhone }),
+        });
+        const data = await res.json();
+        if (data.success) {
+            setOtpStatus('New code sent!', 'success');
+            document.getElementById('otpCode').value = '';
+            document.getElementById('otpCode')?.focus();
+        } else {
+            setOtpStatus(data.error || 'Could not resend. Please wait a moment.', 'error');
+        }
+    } catch(e) {
+        setOtpStatus('Network error. Please try again.', 'error');
+    }
+    setTimeout(() => { btn.disabled = false; btn.textContent = "Didn't get it? Resend code"; }, 30000);
+});
+
+// ── OTP input: auto-submit on 6 digits ────────────────────────────────────────
+document.getElementById('otpCode')?.addEventListener('input', function() {
+    this.value = this.value.replace(/\D/g, '').slice(0, 6);
+    if (this.value.length === 6) document.getElementById('verifyOtpBtn')?.click();
 });
 
 // ── Google OAuth ───────────────────────────────────────────────────────────
@@ -897,8 +1230,15 @@ document.getElementById('googleBtn').addEventListener('click', async () => {
 });
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && document.getElementById('signupStep').style.display !== 'none') {
-        document.getElementById('signupBtn').click();
+    if (e.key !== 'Enter') return;
+    // OTP step — Enter submits OTP
+    if (document.getElementById('otpStep')?.style.display === 'block') {
+        document.getElementById('verifyOtpBtn')?.click();
+        return;
+    }
+    // Signup form step — Enter sends OTP
+    if (document.getElementById('signupForm')?.style.display !== 'none') {
+        document.getElementById('signupBtn')?.click();
     }
 });
 

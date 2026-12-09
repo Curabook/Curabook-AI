@@ -85,6 +85,67 @@
 /* Welcome screen chip buttons */
 .chip{font-size:13px !important;padding:8px 14px !important;line-height:1.4 !important;}
 
+/* ── Proactive Home View ───────────────────────────────────────────────── */
+.home-view{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:28px 20px 24px;min-height:100%;gap:0;}
+.home-greeting{font-size:1.05rem;color:var(--text-3);font-weight:400;margin-bottom:4px;text-align:center;}
+.home-name{color:var(--signal);font-weight:600;}
+
+/* Hero arc card */
+.home-hero{width:100%;max-width:360px;background:var(--surface-2);border:1px solid var(--border);border-radius:20px;padding:24px 20px 20px;text-align:center;position:relative;overflow:hidden;margin-bottom:16px;}
+.home-hero::before{content:'';position:absolute;top:-40px;left:50%;transform:translateX(-50%);width:200px;height:200px;background:radial-gradient(circle,rgba(0,212,200,.12) 0%,transparent 70%);pointer-events:none;}
+.home-arc-wrap{display:flex;justify-content:center;margin-bottom:16px;}
+.home-hero-label{font-size:.68rem;text-transform:uppercase;letter-spacing:.1em;color:var(--text-3);font-weight:600;margin-bottom:4px;}
+.home-hero-value{font-size:2.6rem;font-weight:700;color:var(--text);line-height:1;margin-bottom:4px;font-family:'Plus Jakarta Sans',sans-serif;}
+.home-hero-sub{font-size:.8rem;color:var(--text-2);line-height:1.5;}
+
+/* PHI observation card */
+.home-obs{width:100%;max-width:360px;background:var(--surface-2);border:1px solid var(--border);border-radius:16px;padding:16px 18px;margin-bottom:16px;position:relative;}
+.home-obs-eyebrow{font-size:.65rem;text-transform:uppercase;letter-spacing:.09em;color:var(--signal);font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:6px;}
+.home-obs-eyebrow::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--signal);flex-shrink:0;animation:pulse-dot 2s ease-in-out infinite;}
+@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+.home-obs-text{font-size:.92rem;color:var(--text);line-height:1.6;font-weight:400;}
+.home-obs-loading{color:var(--text-3);font-size:.85rem;font-style:italic;}
+
+/* Binary response buttons */
+.home-response{width:100%;max-width:360px;margin-bottom:20px;}
+.home-response-q{font-size:.82rem;color:var(--text-2);text-align:center;margin-bottom:12px;line-height:1.5;}
+.home-response-btns{display:flex;gap:10px;}
+.home-resp-yes{flex:1;padding:13px 0;border-radius:12px;border:none;background:var(--signal);color:#0a0b0e;font-size:.9rem;font-weight:700;cursor:pointer;transition:all .15s;}
+.home-resp-yes:hover{opacity:.88;transform:translateY(-1px);}
+.home-resp-no{flex:1;padding:13px 0;border-radius:12px;border:1.5px solid var(--border);background:transparent;color:var(--text-2);font-size:.9rem;font-weight:600;cursor:pointer;transition:all .15s;}
+.home-resp-no:hover{background:var(--surface-2);border-color:var(--text-3);}
+
+/* Quick actions row */
+.home-actions{width:100%;max-width:360px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;}
+.home-action-btn{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;cursor:pointer;transition:all .15s;text-decoration:none;color:inherit;}
+.home-action-btn:hover{border-color:var(--signal);background:var(--signal-dim);}
+.home-action-icon{font-size:1.2rem;color:var(--signal);}
+.home-action-label{font-size:.68rem;font-weight:600;color:var(--text-2);text-align:center;line-height:1.3;}
+
+/* SMS opt-in banner */
+.sms-opt-in-banner{width:100%;max-width:360px;background:linear-gradient(135deg,rgba(0,212,200,.08) 0%,rgba(0,188,213,.05) 100%);border:1px solid rgba(0,212,200,.25);border-radius:16px;padding:16px 18px;display:flex;gap:14px;align-items:flex-start;}
+.sms-opt-icon{width:36px;height:36px;border-radius:10px;background:rgba(0,212,200,.15);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:.95rem;color:var(--signal);}
+.sms-opt-body{flex:1;}
+.sms-opt-title{font-size:.85rem;font-weight:700;color:var(--text);margin-bottom:3px;}
+.sms-opt-sub{font-size:.75rem;color:var(--text-2);line-height:1.5;margin-bottom:10px;}
+.sms-opt-btn{padding:7px 16px;border-radius:8px;border:none;background:var(--signal);color:#0a0b0e;font-size:.78rem;font-weight:700;cursor:pointer;transition:opacity .15s;}
+.sms-opt-btn:hover{opacity:.85;}
+.sms-opt-dismiss{background:none;border:none;color:var(--text-3);font-size:.72rem;cursor:pointer;padding:7px 10px;margin-left:4px;}
+
+/* SMS modal */
+.sms-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2000;display:flex;align-items:center;justify-content:center;animation:fadeIn .2s ease;}
+.sms-modal{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:28px 24px;max-width:380px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.3);}
+.sms-modal-title{font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:6px;}
+.sms-modal-sub{font-size:.82rem;color:var(--text-2);line-height:1.6;margin-bottom:20px;}
+.sms-modal-label{font-size:.78rem;font-weight:600;color:var(--text-2);margin-bottom:6px;display:block;}
+.sms-modal-input{width:100%;padding:11px 14px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface-2);color:var(--text);font-size:.95rem;box-sizing:border-box;outline:none;transition:border-color .2s;}
+.sms-modal-input:focus{border-color:var(--signal);}
+.sms-modal-actions{display:flex;gap:10px;margin-top:16px;}
+.sms-modal-confirm{flex:1;padding:12px 0;border-radius:10px;border:none;background:var(--signal);color:#0a0b0e;font-size:.88rem;font-weight:700;cursor:pointer;}
+.sms-modal-cancel{padding:12px 16px;border-radius:10px;border:1px solid var(--border);background:none;color:var(--text-2);font-size:.88rem;cursor:pointer;}
+.sms-modal-note{font-size:.7rem;color:var(--text-3);margin-top:12px;line-height:1.6;text-align:center;}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+
 /* Disclaimer styling — subtle, not loud */
 .msg-body em:last-child{font-size:12px !important;color:var(--text-3) !important;display:block;margin-top:12px;}
 
@@ -138,8 +199,11 @@
     </div>
 
     <nav class="sb-nav">
-      <button class="nav-item active" id="navChat"    data-view="chat">
-        <i class="fa-solid fa-comments"></i><span>Chat with Curabook</span>
+      <button class="nav-item active" id="navHome"   data-view="home">
+        <i class="fa-solid fa-house-medical"></i><span>Today's Brief</span>
+      </button>
+      <button class="nav-item"        id="navChat"    data-view="chat">
+        <i class="fa-solid fa-comments"></i><span>Chat with PHI</span>
       </button>
       <button class="nav-item"         id="navHealth" data-view="health">
         <i class="fa-solid fa-gauge-high"></i><span>My Health</span>
@@ -209,7 +273,119 @@
       </div>
     </div>
 
-    <div id="viewChat" class="view active">
+    <!-- ══════════════════════════════════════════════════════════════════
+         PROACTIVE HOME VIEW — Default landing: speaks first, user responds
+         ═══════════════════════════════════════════════════════════════════ -->
+    <div id="viewHome" class="view active">
+      <div class="view-scroll">
+        <div class="home-view">
+
+          <!-- Greeting -->
+          <div class="home-greeting">
+            Good <span id="homeTimeGreeting">morning</span>,
+            <span class="home-name" id="homeUserName">there</span>
+          </div>
+
+          <!-- Hero: Drug Arc / Shield Score -->
+          <div class="home-hero" id="homeHero">
+            <div class="home-arc-wrap">
+              <svg width="130" height="130" viewBox="0 0 130 130" aria-hidden="true">
+                <!-- Track circles -->
+                <circle cx="65" cy="65" r="56" fill="none" stroke-width="10" class="ring-track"/>
+                <circle cx="65" cy="65" r="43" fill="none" stroke-width="9"  class="ring-track"/>
+                <circle cx="65" cy="65" r="31" fill="none" stroke-width="8"  class="ring-track"/>
+                <!-- Live arcs — updated by initHomeView() -->
+                <circle cx="65" cy="65" r="56" fill="none" stroke-width="10" stroke-linecap="round"
+                  stroke="var(--signal)" stroke-dasharray="352" stroke-dashoffset="352"
+                  transform="rotate(-90 65 65)" class="ring-arc" id="homeRingProtein"/>
+                <circle cx="65" cy="65" r="43" fill="none" stroke-width="9"  stroke-linecap="round"
+                  stroke="var(--amber)" stroke-dasharray="270" stroke-dashoffset="270"
+                  transform="rotate(-90 65 65)" class="ring-arc" id="homeRingMovement"/>
+                <circle cx="65" cy="65" r="31" fill="none" stroke-width="8"  stroke-linecap="round"
+                  stroke="var(--ok)"   stroke-dasharray="195" stroke-dashoffset="195"
+                  transform="rotate(-90 65 65)" class="ring-arc" id="homeRingRecovery"/>
+                <!-- Center text -->
+                <text x="65" y="60" text-anchor="middle" font-size="22" font-weight="700"
+                  fill="var(--text)" id="homeShieldNum">--</text>
+                <text x="65" y="75" text-anchor="middle" font-size="9" font-weight="600"
+                  fill="var(--text-3)" letter-spacing="1">SHIELD %</text>
+              </svg>
+            </div>
+            <div class="home-hero-label">Today's Metabolic Status</div>
+            <div class="home-hero-sub" id="homeHeroSub">Loading your data…</div>
+            <!-- Drug level inline if relevant -->
+            <div id="homeDrugBar" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+              <div style="display:flex;justify-content:space-between;font-size:.7rem;color:var(--text-3);margin-bottom:5px;">
+                <span>Drug Level</span>
+                <span id="homeDrugPct" style="color:var(--signal);font-weight:600;">--%</span>
+              </div>
+              <div style="height:8px;background:var(--surface-3);border-radius:4px;overflow:hidden;">
+                <div id="homeDrugFill" style="height:100%;border-radius:4px;background:var(--signal);transition:width .8s ease;width:0%;"></div>
+              </div>
+              <div id="homeDrugLabel" style="font-size:.68rem;color:var(--text-3);margin-top:4px;text-align:left;line-height:1.5;"></div>
+            </div>
+          </div>
+
+          <!-- PHI Daily Observation (speaks first) -->
+          <div class="home-obs" id="homeObsCard">
+            <div class="home-obs-eyebrow"><span>PHI Observation</span></div>
+            <div class="home-obs-text home-obs-loading" id="homeObsText">
+              Analyzing your data…
+            </div>
+          </div>
+
+          <!-- Binary YES/NO Response -->
+          <div class="home-response" id="homeResponseArea" style="display:none;">
+            <div class="home-response-q" id="homeResponseQ"></div>
+            <div class="home-response-btns">
+              <button class="home-resp-yes" id="homeRespYes">
+                <i class="fa-solid fa-check" style="margin-right:6px;"></i>Yes
+              </button>
+              <button class="home-resp-no" id="homeRespNo">
+                <i class="fa-solid fa-xmark" style="margin-right:6px;"></i>No
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick action tiles -->
+          <div class="home-actions">
+            <button class="home-action-btn" onclick="switchView('chat')">
+              <span class="home-action-icon"><i class="fa-solid fa-comments"></i></span>
+              <span class="home-action-label">Ask PHI</span>
+            </button>
+            <button class="home-action-btn" onclick="document.getElementById('mealPhotoInput').click()">
+              <span class="home-action-icon"><i class="fa-solid fa-bowl-food"></i></span>
+              <span class="home-action-label">Log Meal</span>
+            </button>
+            <button class="home-action-btn" onclick="document.getElementById('fileInput').click()">
+              <span class="home-action-icon"><i class="fa-solid fa-file-medical"></i></span>
+              <span class="home-action-label">Upload Labs</span>
+            </button>
+          </div>
+
+          <!-- SMS opt-in banner (shown when no phone on file) -->
+          <div class="sms-opt-in-banner" id="smsOptInBanner" style="display:none;">
+            <div class="sms-opt-icon"><i class="fa-solid fa-message"></i></div>
+            <div class="sms-opt-body">
+              <div class="sms-opt-title">Get proactive alerts by text</div>
+              <div class="sms-opt-sub">PHI texts you when it detects a cliff signal — before you even open the app. One SMS per day, max.</div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button class="sms-opt-btn" onclick="openSmsOptInModal()">
+                  <i class="fa-solid fa-mobile-screen-button" style="margin-right:5px;"></i>Turn on alerts
+                </button>
+                <button class="sms-opt-dismiss" onclick="dismissSmsOptIn()">Not now</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         CHAT VIEW — Secondary (accessed via nav)
+         ═══════════════════════════════════════════════════════════════════ -->
+    <div id="viewChat" class="view">
       <div id="chatArea">
         <div id="welcomeScreen">
           <div class="welcome-inner">
@@ -1292,6 +1468,352 @@ function handleMealPhoto(input) {
 </script>
 <script src="script.js?v=32"></script>
 <script src="phi_fixes.js?v=3"></script>
+
+<!-- ── PROACTIVE HOME VIEW + SMS OPT-IN ──────────────────────────────────── -->
+<script>
+(function() {
+  'use strict';
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  const $ = function(id) { return document.getElementById(id); };
+  const SMS_DISMISS_KEY = 'phi_sms_dismissed_at';
+
+  // ── Time greeting ─────────────────────────────────────────────────────────
+  function setTimeGreeting() {
+    const h = new Date().getHours();
+    const word = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+    const el = $('homeTimeGreeting');
+    if (el) el.textContent = word;
+    // also sync the original welcome screen greeting
+    const wg = $('timeGreeting');
+    if (wg) wg.textContent = word;
+  }
+
+  // ── Load home view data ───────────────────────────────────────────────────
+  async function loadHomeView() {
+    setTimeGreeting();
+
+    // 1. PHI greeting / observation (speaks first)
+    try {
+      const API = 'https://api.curabook.com';
+      const sb  = window._sb;
+      if (!sb) return;
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) return;
+      const headers = { Authorization: 'Bearer ' + session.access_token };
+
+      // Name
+      const nameEl = $('homeUserName');
+      if (nameEl) {
+        const firstName = session.user.user_metadata?.full_name?.split(' ')[0]
+          || session.user.email?.split('@')[0]
+          || 'there';
+        nameEl.textContent = firstName;
+        // also sync welcomeName
+        const wn = $('welcomeName');
+        if (wn) wn.textContent = firstName;
+      }
+
+      // PHI greeting → observation card
+      const obsEl = $('homeObsText');
+      try {
+        const gr = await fetch(API + '/api/phi/greeting', { headers });
+        if (gr.ok) {
+          const gd = await gr.json();
+          const greeting = gd.greeting || gd.message || '';
+          if (obsEl && greeting) {
+            obsEl.classList.remove('home-obs-loading');
+            obsEl.textContent = greeting;
+          }
+        }
+      } catch(e) {
+        if (obsEl) obsEl.textContent = 'Upload a lab report or log today\'s data to get your first PHI observation.';
+      }
+
+      // Shield rings (mirror cockpit values already loaded by script.js)
+      syncShieldToHome();
+
+      // Drug level + cliff risk via cliff-check (returns drug_pct, phase, days_since)
+      try {
+        const cr = await fetch(API + '/api/cliff-check', { headers });
+        if (cr.ok) {
+          const cd = await cr.json();
+          renderHomeDrugBar(cd);
+          renderHomeHeroSub(cd);
+        }
+      } catch(e) {}
+
+      // YES/NO question based on pending signals
+      await loadHomeBinaryQuestion(headers);
+
+      // SMS opt-in banner
+      checkSmsOptIn(headers);
+
+    } catch(e) { console.warn('[HOME] Load error:', e); }
+  }
+
+  // Mirror shield rings from cockpit into home SVG
+  function syncShieldToHome() {
+    // poll briefly for shield score element to be populated
+    let attempts = 0;
+    const poll = setInterval(function() {
+      attempts++;
+      const score = $('shieldScore');
+      const homeNum = $('homeShieldNum');
+      if (score && homeNum && score.textContent && score.textContent !== '--') {
+        homeNum.textContent = score.textContent;
+        clearInterval(poll);
+        // also mirror ring arcs
+        ['Protein','Movement','Recovery'].forEach(function(name) {
+          const src = $('ring' + name);
+          const dst = $('homeRing' + name);
+          if (src && dst) dst.style.strokeDashoffset = src.style.strokeDashoffset;
+        });
+      }
+      if (attempts > 20) clearInterval(poll);
+    }, 300);
+  }
+
+  // Drug bar in hero card — /api/cliff-check returns drug_pct, phase, days_since
+  function renderHomeDrugBar(cd) {
+    if (!cd || (cd.drug_pct === undefined && cd.drug_pct !== 0)) return;
+    const pct = Math.round(cd.drug_pct || 0);
+    const bar = $('homeDrugBar');
+    const fill = $('homeDrugFill');
+    const pctEl = $('homeDrugPct');
+    const lbl = $('homeDrugLabel');
+    if (!bar) return;
+    bar.style.display = 'block';
+    if (fill) fill.style.width = pct + '%';
+    if (pctEl) pctEl.textContent = pct + '%';
+    // Build clearance note from days_since + phase
+    if (lbl) {
+      const days = cd.days_since !== undefined ? cd.days_since : null;
+      const phase = cd.phase || '';
+      if (days !== null) {
+        lbl.textContent = 'Day ' + days + ' post-cessation' + (phase ? ' · ' + phase.replace(/_/g,' ') : '');
+      }
+    }
+  }
+
+  // Hero subtitle — /api/cliff-check returns alerts array and risk level
+  function renderHomeHeroSub(cd) {
+    const sub = $('homeHeroSub');
+    if (!sub) return;
+    // cliff-check returns { alerts: [...], risk: 'low'|'moderate'|'high' }
+    // or { phase, drug_pct } for cessation-only users
+    const risk = cd && (cd.risk || cd.cliff_risk);
+    if (risk) {
+      const riskMap = {
+        low:      '✅ No cliff signals detected',
+        moderate: '⚠️ Moderate cliff risk — review alerts',
+        high:     '🚨 High cliff risk — action needed'
+      };
+      sub.textContent = riskMap[risk] || risk;
+    } else if (cd && cd.phase) {
+      const phaseMap = {
+        peak_risk:    '⚠️ Peak ghrelin window — stay vigilant',
+        active:       '💊 Drug still active in system',
+        stabilizing:  '📉 Stabilizing — rebound risk fading',
+        cleared:      '✅ Drug cleared — metabolic reset phase'
+      };
+      sub.textContent = phaseMap[cd.phase] || cd.phase.replace(/_/g,' ');
+    } else {
+      sub.textContent = 'Upload labs to activate cliff detection';
+    }
+  }
+
+  // Binary YES/NO question — pick the most relevant pending question
+  async function loadHomeBinaryQuestion(headers) {
+    // Pull last SMS log to see what PHI last asked
+    try {
+      const API = 'https://api.curabook.com';
+      const lr = await fetch(API + '/api/sms/log', { headers });
+      if (!lr.ok) return;
+      const ld = await lr.json();
+      const lastOut = (ld.messages || []).find(function(m) { return m.direction === 'outbound'; });
+      if (!lastOut) {
+        // No SMS yet — ask a first-use question
+        showBinaryQ(
+          'Did you log any protein today?',
+          function() { switchView('chat'); setTimeout(function(){ fillChat('I logged my protein today'); }, 400); },
+          function() { switchView('chat'); setTimeout(function(){ fillChat('Help me hit my protein target today'); }, 400); }
+        );
+        return;
+      }
+      // Map SMS type to a YES/NO question
+      const qMap = {
+        cliff_alert:  { q: 'Did you see the cliff alert PHI sent you?',           yes: 'Yes — I saw it', no: 'Tell me more about my cliff risk' },
+        peak_window:  { q: 'Did you log protein and steps today?',                 yes: 'Yes, logged',    no: 'Help me log my data' },
+        food_noise:   { q: 'Is food noise better today compared to yesterday?',    yes: 'Yes, quieter',   no: 'Still loud — what should I do' },
+        weekly_brief: { q: 'Did you read your weekly PHI brief?',                  yes: 'Yes',            no: 'Show me my weekly summary' },
+        lab_overdue:  { q: 'Did you schedule your blood work yet?',                yes: 'Yes, scheduled', no: 'Help me find a lab' },
+      };
+      const def = qMap[lastOut.sms_type];
+      if (!def) return;
+      showBinaryQ(
+        def.q,
+        function() { switchView('chat'); setTimeout(function(){ fillChat(def.yes); }, 400); },
+        function() { switchView('chat'); setTimeout(function(){ fillChat(def.no); }, 400); }
+      );
+    } catch(e) {}
+  }
+
+  function showBinaryQ(question, onYes, onNo) {
+    const area = $('homeResponseArea');
+    const qEl  = $('homeResponseQ');
+    const yes  = $('homeRespYes');
+    const no   = $('homeRespNo');
+    if (!area || !qEl || !yes || !no) return;
+    qEl.textContent = question;
+    yes.onclick = onYes;
+    no.onclick  = onNo;
+    area.style.display = 'block';
+  }
+
+  function fillChat(text) {
+    const ta = $('chatInput');
+    if (ta) { ta.value = text; ta.dispatchEvent(new Event('input')); }
+  }
+
+  // ── SMS Opt-In Banner ─────────────────────────────────────────────────────
+  async function checkSmsOptIn(headers) {
+    // Don't show if dismissed in last 7 days
+    const dismissed = localStorage.getItem(SMS_DISMISS_KEY);
+    if (dismissed && (Date.now() - parseInt(dismissed)) < 7 * 86400000) return;
+
+    try {
+      const r = await fetch('https://api.curabook.com/api/sms/status', { headers });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.sms_opt_in) return; // already opted in — banner not needed
+      const banner = $('smsOptInBanner');
+      if (banner) banner.style.display = 'flex';
+    } catch(e) {}
+  }
+
+  window.dismissSmsOptIn = function() {
+    localStorage.setItem(SMS_DISMISS_KEY, Date.now().toString());
+    const banner = $('smsOptInBanner');
+    if (banner) banner.style.display = 'none';
+  };
+
+  // ── SMS Opt-In Modal ──────────────────────────────────────────────────────
+  window.openSmsOptInModal = function() {
+    if ($('smsOptInModal')) return;
+    const modal = document.createElement('div');
+    modal.className = 'sms-modal-backdrop';
+    modal.id = 'smsOptInModal';
+    modal.innerHTML = `
+      <div class="sms-modal">
+        <div class="sms-modal-title">📱 Enable PHI Alerts</div>
+        <div class="sms-modal-sub">
+          PHI will text you once a day — only when it spots something worth your attention.
+          Cliff alerts, hunger peaks, your weekly brief. Reply YES or NO right from your messages.
+        </div>
+        <label class="sms-modal-label" for="smsPhoneInput">Your US mobile number</label>
+        <input type="tel" id="smsPhoneInput" class="sms-modal-input"
+          placeholder="+1 (555) 000-0000" autocomplete="tel">
+        <div class="sms-modal-actions">
+          <button class="sms-modal-cancel" onclick="closeSmsModal()">Cancel</button>
+          <button class="sms-modal-confirm" onclick="submitSmsOptIn()">
+            <i class="fa-solid fa-check" style="margin-right:5px;"></i>Turn on alerts
+          </button>
+        </div>
+        <div class="sms-modal-note">
+          Standard messaging rates apply. Reply STOP anytime to unsubscribe.
+          Max 1 message per day.
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    setTimeout(function() { const inp = $('smsPhoneInput'); if (inp) inp.focus(); }, 100);
+  };
+
+  window.closeSmsModal = function() {
+    const m = $('smsOptInModal');
+    if (m) m.remove();
+  };
+
+  window.submitSmsOptIn = async function() {
+    const inp = $('smsPhoneInput');
+    if (!inp) return;
+    const phone = inp.value.trim();
+    if (!phone || phone.replace(/\D/g,'').length < 10) {
+      inp.style.borderColor = '#ef4444';
+      inp.focus();
+      return;
+    }
+    const btn = document.querySelector('.sms-modal-confirm');
+    if (btn) { btn.disabled = true; btn.textContent = 'Turning on…'; }
+    try {
+      const sb = window._sb;
+      if (!sb) throw new Error('Not authenticated');
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) throw new Error('No session');
+      const r = await fetch('https://api.curabook.com/api/sms/opt-in', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phone })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Failed');
+      window.closeSmsModal();
+      window.dismissSmsOptIn();
+      // Show toast — toast() is a plain global defined in script.js
+      if (typeof toast === 'function') toast('✓ SMS alerts enabled — watch for a welcome text', 'ok');
+    } catch(e) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Turn on alerts'; }
+      const inp2 = $('smsPhoneInput');
+      if (inp2) { inp2.style.borderColor = '#ef4444'; }
+      if (typeof toast === 'function') toast('Error: ' + e.message, 'err');
+    }
+  };
+
+  // ── View switch integration ───────────────────────────────────────────────
+  // Extend existing switchView (defined in script.js) to handle 'home'
+  // We hook in after script.js loads via event
+  function hookSwitchView() {
+    const origSwitch = window.switchView;
+    if (typeof origSwitch !== 'function') return;
+    window.switchView = function(view) {
+      origSwitch(view);
+      // navHome active state is handled by switchView() in script.js
+      // which now includes "home" in its views array — no extra handling needed
+    };
+  }
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', function() {
+    setTimeGreeting();
+
+    // Wait for script.js to register switchView, then hook it
+    let hookAttempts = 0;
+    const hookTimer = setInterval(function() {
+      hookAttempts++;
+      if (typeof window.switchView === 'function') {
+        hookSwitchView();
+        clearInterval(hookTimer);
+      }
+      if (hookAttempts > 40) clearInterval(hookTimer);
+    }, 100);
+  });
+
+  // Load home data once user is authenticated
+  // phi:authed is dispatched on window (script.js:260), must listen on window
+  window.addEventListener('phi:authed', function() {
+    // Only if home view is currently active
+    const homeView = $('viewHome');
+    if (homeView && homeView.classList.contains('active')) {
+      loadHomeView();
+    }
+  });
+
+  // Also expose globally so script.js can call it after auth
+  window.loadHomeView = loadHomeView;
+
+})();
+</script>
 
 </body>
 </html>
