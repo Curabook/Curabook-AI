@@ -53,15 +53,33 @@ def _verify_sid():
 
 
 def _normalize_phone(raw: str) -> str | None:
-    """Accept (555) 000-0000, 5550000000, +15550000000 → E.164 +1XXXXXXXXXX."""
+    """
+    Accept any country in E.164 (+447700900123, +919876543210, +15550001234).
+    A bare 10-digit number, or 11 digits starting with 1, is treated as US/Canada
+    for backward compatibility. Returns E.164 or None if invalid.
+    """
+    raw = (raw or "").strip()
     digits = re.sub(r"\D", "", raw)
+    if raw.startswith("+"):
+        # E.164: country code + subscriber number, 8–15 digits total, no leading 0
+        if 8 <= len(digits) <= 15 and not digits.startswith("0"):
+            # NANP (+1) numbers must be exactly 11 digits
+            if digits.startswith("1") and len(digits) != 11:
+                return None
+            return "+" + digits
+        return None
     if len(digits) == 10:
         return "+1" + digits
     if len(digits) == 11 and digits.startswith("1"):
         return "+" + digits
-    if raw.startswith("+") and len(digits) >= 10:
-        return "+" + digits
     return None
+
+
+def _mask_phone(phone: str) -> str:
+    """+447700900123 → +44•••••0123 (country code and last 4 digits only)."""
+    if not phone or len(phone) < 8:
+        return ""
+    return phone[:3] + "•" * (len(phone) - 7) + phone[-4:]
 
 
 def _deps():
@@ -87,7 +105,7 @@ def send_otp():
 
     normalized = _normalize_phone(phone)
     if not normalized:
-        return jsonify({"error": "Enter a valid US mobile number."}), 400
+        return jsonify({"error": "Enter a valid mobile number with country code."}), 400
 
     try:
         client = _twilio()
@@ -205,10 +223,7 @@ def sms_status():
 
         row   = res.data[0]
         phone = row.get("phone_number") or ""
-        # Mask: +1 (555) ***-1234
-        masked = None
-        if phone and len(phone) >= 10:
-            masked = phone[:-4].replace(phone[-7:-4], "***") + phone[-4:]
+        masked = _mask_phone(phone) or None
 
         return jsonify({
             "opted_in":    bool(row.get("sms_opt_in")),

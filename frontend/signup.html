@@ -151,6 +151,9 @@
     .phone-input-field { width:100%; padding:11px 13px 11px 36px; border:1.5px solid var(--border); border-radius:10px; font-size:14.5px; font-family:var(--font); color:var(--text); background:var(--white); outline:none; transition:border-color .2s,box-shadow .2s; }
     .phone-input-field:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(0,188,213,.1); }
     .phone-input-field::placeholder { color:#9ca3af; }
+    .phone-country-select { width:100%; padding:11px 13px; border:1.5px solid var(--border); border-radius:10px; font-size:14px; font-family:var(--font); color:var(--text); background:var(--white); outline:none; margin-bottom:8px; }
+    .phone-country-select:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(0,188,213,.1); }
+    .phone-country-select:disabled, .phone-input-field:disabled { background:#f3f4f6; color:#6b7280; cursor:not-allowed; }
     .phone-skip-btn { width:100%; background:none; border:none; font-size:13px; color:var(--muted); cursor:pointer; padding:10px; text-decoration:underline; font-family:var(--font); }
     .phone-skip-btn:hover { color:var(--text); }
     .phone-benefit-list { display:flex; flex-direction:column; gap:9px; margin:16px 0; }
@@ -222,12 +225,13 @@
                         Mobile number
                         <span style="font-size:11px;color:var(--brand);font-weight:500;margin-left:4px;">Required for alerts &amp; verification</span>
                     </label>
+                    <select id="signupCountry" class="phone-country-select" aria-label="Country"></select>
                     <div class="phone-input-wrap">
-                        <span class="phone-prefix">+1</span>
+                        <span class="phone-prefix" id="signupDial">+1</span>
                         <input type="tel" id="signupPhone" class="phone-input-field"
                             placeholder="(555) 000-0000"
-                            maxlength="14"
-                            autocomplete="tel">
+                            maxlength="20"
+                            autocomplete="tel-national">
                     </div>
                     <p style="font-size:11.5px;color:var(--muted);margin-top:5px;">
                         <i class="fa-solid fa-shield-halved" style="font-size:10px;color:var(--brand)"></i>
@@ -506,14 +510,15 @@
 
                 <div class="form-group">
                     <label class="form-label" for="phoneNumber">
-                        Mobile number <span class="optional">(US, optional)</span>
+                        Mobile number <span class="optional" id="phoneVerifiedNote">(optional)</span>
                     </label>
+                    <select id="phoneCountry" class="phone-country-select" aria-label="Country"></select>
                     <div class="phone-input-wrap">
-                        <span class="phone-prefix">+1</span>
+                        <span class="phone-prefix" id="phoneDial">+1</span>
                         <input type="tel" id="phoneNumber" class="phone-input-field"
                             placeholder="(555) 000-0000"
-                            maxlength="14"
-                            autocomplete="tel">
+                            maxlength="20"
+                            autocomplete="tel-national">
                     </div>
                     <p style="font-size:11.5px;color:var(--muted);margin-top:5px;">
                         <i class="fa-solid fa-lock" style="font-size:10px;color:var(--brand)"></i>
@@ -525,7 +530,7 @@
                     <button class="btn-back" onclick="goToPanel('C')">← Back</button>
                     <button class="btn-next" id="nextE" onclick="handlePhonePanel()">Enable Alerts →</button>
                 </div>
-                <button class="phone-skip-btn" onclick="skipPhonePanel()">Skip for now — I'll set this up later</button>
+                <button class="phone-skip-btn" id="skipPhoneBtn" onclick="skipPhonePanel()">Skip for now — I'll set this up later</button>
             </div>
 
             <!-- Panel D: Plan selection — PayPal only -->
@@ -637,33 +642,102 @@ function goToPanel(panel) {
     document.querySelectorAll('.op-dot').forEach((dot, i) => dot.classList.toggle('active', i <= idx));
 }
 
-function formatPhoneNumber(val) {
-    // Format as (555) 000-0000
-    const digits = val.replace(/\D/g, '').slice(0, 10);
-    if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return '(' + digits.slice(0,3) + ') ' + digits.slice(3);
-    return '(' + digits.slice(0,3) + ') ' + digits.slice(3,6) + '-' + digits.slice(6);
+/* ── International phone helpers (country picker + E.164) ───────────────── */
+const PHONE_COUNTRIES = ("AF:93:Afghanistan|AL:355:Albania|DZ:213:Algeria|AD:376:Andorra|AO:244:Angola|AR:54:Argentina|AM:374:Armenia|AU:61:Australia|AT:43:Austria|AZ:994:Azerbaijan|BS:1:Bahamas|BH:973:Bahrain|BD:880:Bangladesh|BB:1:Barbados|BY:375:Belarus|BE:32:Belgium|BZ:501:Belize|BJ:229:Benin|BT:975:Bhutan|BO:591:Bolivia|BA:387:Bosnia and Herzegovina|BW:267:Botswana|BR:55:Brazil|BN:673:Brunei|BG:359:Bulgaria|BF:226:Burkina Faso|BI:257:Burundi|KH:855:Cambodia|CM:237:Cameroon|CA:1:Canada|TD:235:Chad|CL:56:Chile|CN:86:China|CO:57:Colombia|CG:242:Congo|CD:243:Congo (DRC)|CR:506:Costa Rica|CI:225:Côte d'Ivoire|HR:385:Croatia|CU:53:Cuba|CY:357:Cyprus|CZ:420:Czechia|DK:45:Denmark|DJ:253:Djibouti|DO:1:Dominican Republic|EC:593:Ecuador|EG:20:Egypt|SV:503:El Salvador|ER:291:Eritrea|EE:372:Estonia|SZ:268:Eswatini|ET:251:Ethiopia|FJ:679:Fiji|FI:358:Finland|FR:33:France|GA:241:Gabon|GM:220:Gambia|GE:995:Georgia|DE:49:Germany|GH:233:Ghana|GI:350:Gibraltar|GR:30:Greece|GT:502:Guatemala|GN:224:Guinea|GY:592:Guyana|HT:509:Haiti|HN:504:Honduras|HK:852:Hong Kong|HU:36:Hungary|IS:354:Iceland|IN:91:India|ID:62:Indonesia|IR:98:Iran|IQ:964:Iraq|IE:353:Ireland|IL:972:Israel|IT:39:Italy|JM:1:Jamaica|JP:81:Japan|JO:962:Jordan|KZ:7:Kazakhstan|KE:254:Kenya|XK:383:Kosovo|KW:965:Kuwait|KG:996:Kyrgyzstan|LA:856:Laos|LV:371:Latvia|LB:961:Lebanon|LS:266:Lesotho|LR:231:Liberia|LY:218:Libya|LI:423:Liechtenstein|LT:370:Lithuania|LU:352:Luxembourg|MO:853:Macau|MG:261:Madagascar|MW:265:Malawi|MY:60:Malaysia|MV:960:Maldives|ML:223:Mali|MT:356:Malta|MR:222:Mauritania|MU:230:Mauritius|MX:52:Mexico|MD:373:Moldova|MC:377:Monaco|MN:976:Mongolia|ME:382:Montenegro|MA:212:Morocco|MZ:258:Mozambique|MM:95:Myanmar|NA:264:Namibia|NP:977:Nepal|NL:31:Netherlands|NZ:64:New Zealand|NI:505:Nicaragua|NE:227:Niger|NG:234:Nigeria|MK:389:North Macedonia|NO:47:Norway|OM:968:Oman|PK:92:Pakistan|PS:970:Palestine|PA:507:Panama|PG:675:Papua New Guinea|PY:595:Paraguay|PE:51:Peru|PH:63:Philippines|PL:48:Poland|PT:351:Portugal|PR:1:Puerto Rico|QA:974:Qatar|RO:40:Romania|RU:7:Russia|RW:250:Rwanda|WS:685:Samoa|SM:378:San Marino|SA:966:Saudi Arabia|SN:221:Senegal|RS:381:Serbia|SL:232:Sierra Leone|SG:65:Singapore|SK:421:Slovakia|SI:386:Slovenia|SO:252:Somalia|ZA:27:South Africa|KR:82:South Korea|ES:34:Spain|LK:94:Sri Lanka|SD:249:Sudan|SR:597:Suriname|SE:46:Sweden|CH:41:Switzerland|SY:963:Syria|TW:886:Taiwan|TJ:992:Tajikistan|TZ:255:Tanzania|TH:66:Thailand|TG:228:Togo|TO:676:Tonga|TT:1:Trinidad and Tobago|TN:216:Tunisia|TR:90:Türkiye|TM:993:Turkmenistan|UG:256:Uganda|UA:380:Ukraine|AE:971:United Arab Emirates|GB:44:United Kingdom|US:1:United States|UY:598:Uruguay|UZ:998:Uzbekistan|VE:58:Venezuela|VN:84:Vietnam|YE:967:Yemen|ZM:260:Zambia|ZW:263:Zimbabwe")
+  .split('|').map(function (s) { var p = s.split(':'); return { iso: p[0], dial: p[1], name: p[2] }; })
+  .sort(function (a, b) { return a.name.localeCompare(b.name); });
+
+function phoneFlag(iso) {
+  try { return String.fromCodePoint.apply(null, iso.split('').map(function (c) { return 0x1F1E6 + c.charCodeAt(0) - 65; })); }
+  catch (e) { return ''; }
+}
+function phoneDefaultIso() {
+  try {
+    var r = new Intl.Locale(navigator.language).maximize().region;
+    if (r && PHONE_COUNTRIES.some(function (c) { return c.iso === r; })) return r;
+  } catch (e) {}
+  return 'US';
+}
+function phoneCountry(sel) {
+  return PHONE_COUNTRIES.find(function (c) { return c.iso === sel.value; }) || PHONE_COUNTRIES.find(function (c) { return c.iso === 'US'; });
+}
+/* Fill a <select> with every country and keep the "+code" prefix badge in sync. */
+function initPhoneField(sel, input, prefixEl) {
+  if (!sel || !input) return;
+  sel.innerHTML = PHONE_COUNTRIES.map(function (c) {
+    return '<option value="' + c.iso + '">' + phoneFlag(c.iso) + ' ' + c.name + ' (+' + c.dial + ')</option>';
+  }).join('');
+  sel.value = phoneDefaultIso();
+  function sync() {
+    var c = phoneCountry(sel);
+    if (prefixEl) {
+      prefixEl.textContent = '+' + c.dial;
+      input.style.paddingLeft = (prefixEl.offsetWidth + 22) + 'px';
+    }
+    input.placeholder = c.dial === '1' ? '(555) 000-0000' : 'Mobile number';
+    input.value = formatPhoneInput(c, input.value);
+  }
+  sel.addEventListener('change', sync);
+  input.addEventListener('input', function () { input.value = formatPhoneInput(phoneCountry(sel), input.value); });
+  sync();
+}
+function formatPhoneInput(c, val) {
+  var d = (val || '').replace(/\D/g, '');
+  if (c.dial === '1') {
+    d = d.slice(0, 10);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return '(' + d.slice(0, 3) + ') ' + d.slice(3);
+    return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
+  }
+  return d.slice(0, 15 - c.dial.length);
+}
+/* → { e164, national, country } or { error } */
+function parsePhone(sel, input) {
+  var c = phoneCountry(sel), d = (input.value || '').replace(/\D/g, '');
+  if (c.dial === '1') {
+    if (d.length === 11 && d[0] === '1') d = d.slice(1);
+    if (d.length !== 10) return { error: 'Enter a 10-digit number for ' + c.name + '.' };
+  } else {
+    d = d.replace(/^0+/, '');                       // drop national trunk prefix (e.g. 07xxx → 7xxx)
+    if (d.length < 6 || d.length + c.dial.length > 15) return { error: 'Enter a valid mobile number for ' + c.name + '.' };
+  }
+  return { e164: '+' + c.dial + d, national: d, country: c };
+}
+/* Set a country select + input from an E.164 number. Keeps the current country
+   when its dial code matches (so +1 / +7 shared codes stay as the user picked). */
+function setPhoneFromE164(sel, input, e164) {
+  var digits = (e164 || '').replace(/\D/g, ''), best = phoneCountry(sel);
+  if (digits.indexOf(best.dial) !== 0) {
+    best = null;
+    PHONE_COUNTRIES.forEach(function (c) {
+      if (digits.indexOf(c.dial) === 0 && (!best || c.dial.length > best.dial.length)) best = c;
+    });
+  }
+  if (!best) return;
+  sel.value = best.iso;
+  sel.dispatchEvent(new Event('change'));
+  input.value = formatPhoneInput(best, digits.slice(best.dial.length));
 }
 
 function handlePhonePanel() {
+    // Number already OTP-verified at signup → keep it, nothing to re-enter
+    if (_pendingPhone) { ob.phoneNumber = _pendingPhone; goToPanel('D'); return; }
     const input = document.getElementById('phoneNumber');
-    const rawVal = (input?.value || '').replace(/\D/g,'');
-    if (rawVal.length > 0 && rawVal.length < 10) {
+    const sel   = document.getElementById('phoneCountry');
+    if ((input.value || '').replace(/\D/g,'').length === 0) { ob.phoneNumber = null; goToPanel('D'); return; }
+    const r = parsePhone(sel, input);
+    if (r.error) {
         input.style.borderColor = '#ef4444';
         input.style.boxShadow   = '0 0 0 3px rgba(239,68,68,.1)';
         input.focus();
         return;
     }
-    if (rawVal.length === 10) {
-        ob.phoneNumber = '+1' + rawVal;
-    } else {
-        ob.phoneNumber = null;
-    }
+    ob.phoneNumber = r.e164;
     goToPanel('D');
 }
 
 function skipPhonePanel() {
-    ob.phoneNumber = null;
+    ob.phoneNumber = _pendingPhone || null;
     goToPanel('D');
 }
 
@@ -945,30 +1019,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (cwEl) cwEl.addEventListener('input', updatePanelBPreview);
     if (gwEl) gwEl.addEventListener('input', updatePanelBPreview);
 
-    // Phone number auto-format — signup form field
-    const signupPhoneEl = document.getElementById('signupPhone');
-    if (signupPhoneEl) {
-        signupPhoneEl.addEventListener('input', function() {
-            this.value = formatPhoneNumber(this.value);
-        });
-    }
-
-    // Phone number auto-format — onboarding panel E field
+    // International phone fields (country picker + auto-format)
+    initPhoneField(document.getElementById('signupCountry'), document.getElementById('signupPhone'), document.getElementById('signupDial'));
+    initPhoneField(document.getElementById('phoneCountry'),  document.getElementById('phoneNumber'),  document.getElementById('phoneDial'));
     const phoneEl = document.getElementById('phoneNumber');
     if (phoneEl) {
-        phoneEl.addEventListener('input', function() {
-            const formatted = formatPhoneNumber(this.value);
-            this.value = formatted;
-            // Reset border on valid input
-            const digits = this.value.replace(/\D/g,'');
-            if (digits.length === 0 || digits.length === 10) {
-                this.style.borderColor = '';
-                this.style.boxShadow   = '';
-            }
-        });
-        phoneEl.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') { handlePhonePanel(); }
-        });
+        phoneEl.addEventListener('input', function() { this.style.borderColor = ''; this.style.boxShadow = ''; });
+        phoneEl.addEventListener('keydown', function(e) { if (e.key === 'Enter') { handlePhonePanel(); } });
     }
 
     // Set max date for last dose = today
@@ -1037,20 +1094,20 @@ document.getElementById('signupBtn').addEventListener('click', async () => {
     const password    = document.getElementById('password').value;
     const terms       = document.getElementById('termsCheck');
     const btn         = document.getElementById('signupBtn');
-    const rawPhone    = (document.getElementById('signupPhone')?.value || '').replace(/\D/g,'');
+    const phoneParsed = parsePhone(document.getElementById('signupCountry'), document.getElementById('signupPhone'));
 
     if (!firstName)          { setStatus('Please enter your first name.', 'error'); return; }
     if (!email)              { setStatus('Please enter your email address.', 'error'); return; }
     if (!password)           { setStatus('Please enter a password.', 'error'); return; }
     if (password.length < 8) { setStatus('Password must be at least 8 characters.', 'error'); return; }
-    if (rawPhone.length !== 10) {
-        setStatus('A US mobile number is required for verification and alerts.', 'error');
+    if (phoneParsed.error) {
+        setStatus('A mobile number is required for verification and alerts. ' + phoneParsed.error, 'error');
         document.getElementById('signupPhone')?.focus();
         return;
     }
     if (!terms.checked) { setStatus('Please accept the Terms and Privacy Policy.', 'error'); return; }
 
-    const phoneE164 = '+1' + rawPhone;
+    const phoneE164 = phoneParsed.e164;
     _pendingPhone   = phoneE164;
     ob.phoneNumber  = phoneE164;
 
@@ -1074,8 +1131,7 @@ document.getElementById('signupBtn').addEventListener('click', async () => {
         }
 
         // Show OTP step
-        const formatted = formatPhoneNumber(rawPhone);
-        document.getElementById('otpSentTo').textContent = `Code sent to +1 ${formatted}`;
+        document.getElementById('otpSentTo').textContent = `Code sent to ${phoneE164}`;
         document.getElementById('signupForm').style.display = 'none';
         document.getElementById('otpStep').style.display    = 'block';
         document.getElementById('otpCode')?.focus();
@@ -1166,7 +1222,14 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
             }
             // Pre-fill panel E phone input
             const panelEPhone = document.getElementById('phoneNumber');
-            if (panelEPhone && _pendingPhone) panelEPhone.value = formatPhoneNumber(_pendingPhone.slice(2));
+            const panelECountry = document.getElementById('phoneCountry');
+            if (panelEPhone && panelECountry && _pendingPhone) {
+                setPhoneFromE164(panelECountry, panelEPhone, _pendingPhone);
+                panelEPhone.disabled = true; panelECountry.disabled = true;   // verified — can't be swapped for an unverified number
+                const note = document.getElementById('phoneVerifiedNote'); if (note) note.textContent = '✓ verified';
+                const nextE = document.getElementById('nextE'); if (nextE) nextE.textContent = 'Keep Alerts On →';
+                const skipE = document.getElementById('skipPhoneBtn'); if (skipE) skipE.style.display = 'none';
+            }
 
             setOtpStatus('', '');
             document.getElementById('signupStep').style.display    = 'none';
