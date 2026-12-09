@@ -1533,9 +1533,9 @@ function handleMealPhoto(input) {
       // Shield rings (mirror cockpit values already loaded by script.js)
       syncShieldToHome();
 
-      // Drug level if available
+      // Drug level + cliff risk via cliff-check (returns drug_pct, phase, days_since)
       try {
-        const cr = await fetch(API + '/api/cliff-status', { headers });
+        const cr = await fetch(API + '/api/cliff-check', { headers });
         if (cr.ok) {
           const cd = await cr.json();
           renderHomeDrugBar(cd);
@@ -1574,10 +1574,10 @@ function handleMealPhoto(input) {
     }, 300);
   }
 
-  // Drug bar in hero card
+  // Drug bar in hero card — /api/cliff-check returns drug_pct, phase, days_since
   function renderHomeDrugBar(cd) {
-    if (!cd || !cd.drug_pct && cd.drug_pct !== 0) return;
-    const pct = Math.round(cd.drug_pct);
+    if (!cd || (cd.drug_pct === undefined && cd.drug_pct !== 0)) return;
+    const pct = Math.round(cd.drug_pct || 0);
     const bar = $('homeDrugBar');
     const fill = $('homeDrugFill');
     const pctEl = $('homeDrugPct');
@@ -1586,16 +1586,38 @@ function handleMealPhoto(input) {
     bar.style.display = 'block';
     if (fill) fill.style.width = pct + '%';
     if (pctEl) pctEl.textContent = pct + '%';
-    if (lbl && cd.drug_clearance_note) lbl.textContent = cd.drug_clearance_note;
+    // Build clearance note from days_since + phase
+    if (lbl) {
+      const days = cd.days_since !== undefined ? cd.days_since : null;
+      const phase = cd.phase || '';
+      if (days !== null) {
+        lbl.textContent = 'Day ' + days + ' post-cessation' + (phase ? ' · ' + phase.replace(/_/g,' ') : '');
+      }
+    }
   }
 
-  // Hero subtitle
+  // Hero subtitle — /api/cliff-check returns alerts array and risk level
   function renderHomeHeroSub(cd) {
     const sub = $('homeHeroSub');
     if (!sub) return;
-    if (cd && cd.cliff_risk) {
-      const riskMap = { low: '✅ No cliff signals detected', moderate: '⚠️ Moderate cliff risk — review alerts', high: '🚨 High cliff risk — action needed' };
-      sub.textContent = riskMap[cd.cliff_risk] || cd.cliff_risk;
+    // cliff-check returns { alerts: [...], risk: 'low'|'moderate'|'high' }
+    // or { phase, drug_pct } for cessation-only users
+    const risk = cd && (cd.risk || cd.cliff_risk);
+    if (risk) {
+      const riskMap = {
+        low:      '✅ No cliff signals detected',
+        moderate: '⚠️ Moderate cliff risk — review alerts',
+        high:     '🚨 High cliff risk — action needed'
+      };
+      sub.textContent = riskMap[risk] || risk;
+    } else if (cd && cd.phase) {
+      const phaseMap = {
+        peak_risk:    '⚠️ Peak ghrelin window — stay vigilant',
+        active:       '💊 Drug still active in system',
+        stabilizing:  '📉 Stabilizing — rebound risk fading',
+        cleared:      '✅ Drug cleared — metabolic reset phase'
+      };
+      sub.textContent = phaseMap[cd.phase] || cd.phase.replace(/_/g,' ');
     } else {
       sub.textContent = 'Upload labs to activate cliff detection';
     }
@@ -1738,15 +1760,13 @@ function handleMealPhoto(input) {
       if (!r.ok) throw new Error(d.error || 'Failed');
       window.closeSmsModal();
       window.dismissSmsOptIn();
-      // Show toast
-      if (typeof window.toast === 'function') {
-        window.toast('✓ SMS alerts enabled — watch for a welcome text', 'ok');
-      }
+      // Show toast — toast() is a plain global defined in script.js
+      if (typeof toast === 'function') toast('✓ SMS alerts enabled — watch for a welcome text', 'ok');
     } catch(e) {
       if (btn) { btn.disabled = false; btn.textContent = 'Turn on alerts'; }
       const inp2 = $('smsPhoneInput');
       if (inp2) { inp2.style.borderColor = '#ef4444'; }
-      if (typeof window.toast === 'function') window.toast('Error: ' + e.message, 'err');
+      if (typeof toast === 'function') toast('Error: ' + e.message, 'err');
     }
   };
 
@@ -1758,21 +1778,9 @@ function handleMealPhoto(input) {
     if (typeof origSwitch !== 'function') return;
     window.switchView = function(view) {
       origSwitch(view);
-      // Update navHome active state
-      const navHome = $('navHome');
-      if (!navHome) return;
-      if (view === 'home') {
-        navHome.classList.add('active');
-        loadHomeView();
-      } else {
-        navHome.classList.remove('active');
-      }
+      // navHome active state is handled by switchView() in script.js
+      // which now includes "home" in its views array — no extra handling needed
     };
-    // navHome click
-    const navHome = $('navHome');
-    if (navHome) {
-      navHome.addEventListener('click', function() { window.switchView('home'); });
-    }
   }
 
   // ── Boot ──────────────────────────────────────────────────────────────────
@@ -1792,7 +1800,8 @@ function handleMealPhoto(input) {
   });
 
   // Load home data once user is authenticated
-  document.addEventListener('phi:authed', function() {
+  // phi:authed is dispatched on window (script.js:260), must listen on window
+  window.addEventListener('phi:authed', function() {
     // Only if home view is currently active
     const homeView = $('viewHome');
     if (homeView && homeView.classList.contains('active')) {

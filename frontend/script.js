@@ -150,6 +150,7 @@ async function boot() {
         storage:            window.localStorage,
       }
     });
+    window._sb = _sb; // expose for home view and other inline scripts
 
     _sb.auth.onAuthStateChange(async (event, session) => {
       console.log("[AUTH]", event, session?.user?.email?.slice(0, 8) ?? "none");

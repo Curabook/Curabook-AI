@@ -33,6 +33,13 @@ from datetime import datetime, timezone
 
 health_bp = Blueprint("health", __name__)
 
+# Drug half-lives (days) — defined here so all endpoints can reference it
+# without NameError regardless of call order.
+_HALF_LIVES = {
+    "semaglutide": 7.0,   # Wegovy, Ozempic — 7-day half-life
+    "tirzepatide": 5.0,   # Zepbound, Mounjaro — 5-day half-life
+}
+
 
 def _resolve_status(value, reference_range: str, existing_status: str = "") -> str:
     """Local status resolution — avoids importing private function from another module."""
@@ -1123,11 +1130,8 @@ def hunger_forecast():
 # ══════════════════════════════════════════════════════════════════════════════
 # TAPER TRACKER
 # ══════════════════════════════════════════════════════════════════════════════
-
-_HALF_LIVES = {
-    "semaglutide": 7.0,   # Wegovy, Ozempic — 7-day half-life
-    "tirzepatide": 5.0,   # Zepbound, Mounjaro — 5-day half-life
-}
+# _HALF_LIVES is defined at module top (above health_bp) so all endpoints
+# can reference it without NameError — do not redefine it here.
 
 def _compute_drug_level(last_dose_date: str, half_life_days: float) -> dict:
     """

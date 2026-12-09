@@ -222,6 +222,7 @@ from api.cron_routes         import cron_bp
 from api.startup_routes      import startup_bp
 from api.retention_routes    import retention_bp
 from api.analytics_routes    import analytics_bp
+from api.sms_routes          import sms_bp
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(chat_bp)
@@ -234,6 +235,8 @@ app.register_blueprint(cron_bp)
 app.register_blueprint(startup_bp)
 app.register_blueprint(retention_bp)
 app.register_blueprint(analytics_bp)
+app.register_blueprint(sms_bp)
+print("✅ SMS / Twilio routes registered")
 
 # Payment routes — PayPal (required, not optional)
 from api.payment_routes import payment_bp

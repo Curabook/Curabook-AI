@@ -123,5 +123,82 @@ def send_brief_for_user(user_id: str):
     brief = generate_weekly_brief(supabase, user_id, name, force=force)
     if not brief:
         return jsonify({"success": False, "reason": "No health data or consent missing"}), 200
- 
+
     return jsonify({"success": True, "brief": brief})
+
+
+# ── SMS Alert Dispatch ────────────────────────────────────────────────────────
+
+@cron_bp.route("/api/cron/sms-alerts", methods=["GET", "POST"])
+def run_sms_alerts():
+    """
+    Send proactive SMS alerts to all opted-in users.
+
+    Checks each user's cliff risk, protein gap, and lab anomalies.
+    Sends at most one SMS per user per day — highest priority signal wins.
+
+    Schedule: daily at 8:00 AM ET (adjust in Render/scheduler config).
+
+    Trigger:
+      GET/POST /api/cron/sms-alerts
+      Header:  X-Cron-Secret: <CRON_SECRET>
+    """
+    if not _verify_cron():
+        return jsonify({"error": "Unauthorized — X-Cron-Secret required"}), 401
+
+    from app import supabase
+    from services.sms_dispatch import dispatch_sms_alerts
+
+    print(f"[CRON] SMS alert dispatch starting at {datetime.now(timezone.utc).isoformat()}")
+
+    try:
+        result = dispatch_sms_alerts(supabase)
+        print(f"[CRON] SMS dispatch complete: {result}")
+        return jsonify(result)
+    except Exception as e:
+        print(f"[CRON] SMS dispatch fatal: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@cron_bp.route("/api/cron/sms-test/<user_id>", methods=["POST"])
+def test_sms_for_user(user_id: str):
+    """
+    Force-send an SMS alert to a specific user for testing.
+    Bypasses the already-sent-today check.
+
+    POST /api/cron/sms-test/<user_id>
+    Header: X-Cron-Secret: <CRON_SECRET>
+    """
+    if not _verify_cron():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    from app import supabase
+    from services.sms_dispatch import _decide_alert, _send
+
+    try:
+        prof_res = supabase.table("user_profiles") \
+            .select(
+                "user_id,phone_number,first_name,last_dose_date,"
+                "glp1_status,medication_name,goal_weight_lbs,current_weight_lbs"
+            ) \
+            .eq("user_id", user_id).limit(1).execute()
+
+        if not prof_res.data:
+            return jsonify({"error": "User not found"}), 404
+
+        profile = prof_res.data[0]
+        phone   = profile.get("phone_number")
+
+        if not phone:
+            return jsonify({"error": "User has no phone number on file"}), 400
+
+        alert = _decide_alert(supabase, user_id, profile)
+        if alert is None:
+            return jsonify({"sent": False, "reason": "No alert triggered for this user today"})
+
+        message_type, body = alert
+        ok = _send(supabase, user_id, phone, message_type, body)
+        return jsonify({"sent": ok, "message_type": message_type, "body": body})
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
