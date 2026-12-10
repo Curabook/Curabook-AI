@@ -10,6 +10,8 @@ SMS / Twilio Endpoints
   POST /api/sms/opt-out       — opt out of SMS for authenticated user
   POST /api/sms/log           — log an outbound SMS (internal/cron)
   GET  /api/sms/log           — get recent SMS log for authenticated user
+  GET/POST /api/sms/preferences — when/what the user wants to be texted about
+  POST /api/visit             — record an app visit; returns "since you were last here"
 
 Twilio Verify is used for OTP (not raw SMS) so we never handle raw OTP
 generation ourselves — Twilio handles delivery, retry, and expiry.
@@ -28,6 +30,8 @@ Register in app.py:
 
 import os
 import re
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify
 
 sms_bp = Blueprint("sms", __name__)
@@ -53,15 +57,55 @@ def _verify_sid():
 
 
 def _normalize_phone(raw: str) -> str | None:
-    """Accept (555) 000-0000, 5550000000, +15550000000 → E.164 +1XXXXXXXXXX."""
+    """
+    Accept any country in E.164 (+447700900123, +919876543210, +15550001234).
+    A bare 10-digit number, or 11 digits starting with 1, is treated as US/Canada
+    for backward compatibility. Returns E.164 or None if invalid.
+    """
+    raw = (raw or "").strip()
     digits = re.sub(r"\D", "", raw)
+    if raw.startswith("+"):
+        # E.164: country code + subscriber number, 8–15 digits total, no leading 0
+        if 8 <= len(digits) <= 15 and not digits.startswith("0"):
+            # NANP (+1) numbers must be exactly 11 digits
+            if digits.startswith("1") and len(digits) != 11:
+                return None
+            return "+" + digits
+        return None
     if len(digits) == 10:
         return "+1" + digits
     if len(digits) == 11 and digits.startswith("1"):
         return "+" + digits
-    if raw.startswith("+") and len(digits) >= 10:
-        return "+" + digits
     return None
+
+
+def _mask_phone(phone: str) -> str:
+    """+447700900123 → +44•••••0123 (country code and last 4 digits only)."""
+    if not phone or len(phone) < 8:
+        return ""
+    return phone[:3] + "•" * (len(phone) - 7) + phone[-4:]
+
+
+def _valid_tz(name: str) -> bool:
+    try:
+        ZoneInfo(name)
+        return bool(name)
+    except Exception:
+        return False
+
+
+def _parse_ts(v):
+    """Parse a Supabase timestamp string into an aware datetime (or None)."""
+    if not v:
+        return None
+    try:
+        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+_ALL_TYPES = ["cliff", "labs", "protein", "weekly"]
 
 
 def _deps():
@@ -87,7 +131,7 @@ def send_otp():
 
     normalized = _normalize_phone(phone)
     if not normalized:
-        return jsonify({"error": "Enter a valid US mobile number."}), 400
+        return jsonify({"error": "Enter a valid mobile number with country code."}), 400
 
     try:
         client = _twilio()
@@ -153,34 +197,59 @@ def verify_otp():
 @sms_bp.route("/api/sms/opt-in", methods=["POST"])
 def sms_opt_in():
     """
-    Save a verified phone number and opt the user in to SMS alerts.
-    Requires authentication (JWT in Authorization header).
+    Verify an OTP and, if correct, save the phone number + opt the user in.
+    Requires authentication. Used by Google sign-up (onboarding) and by existing
+    users turning on alerts — a number can never be saved without proving ownership.
 
-    Body: { "phone_number": "+15550001234" }
+    Body: { "phone_number": "+447700900123", "code": "123456" }
     """
     supabase, get_user = _deps()
     user = get_user(supabase)
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    body  = (request.get_json(silent=True) or {})
-    phone = body.get("phone_number", "").strip()
+    body  = request.get_json(silent=True) or {}
+    phone = _normalize_phone(body.get("phone_number", ""))
+    code  = (body.get("code") or "").strip()
+    tzname = (body.get("timezone") or "").strip()
 
-    normalized = _normalize_phone(phone)
-    if not normalized:
-        return jsonify({"error": "Invalid phone number."}), 400
+    if not phone:
+        return jsonify({"error": "Enter a valid mobile number with country code."}), 400
+    if not re.match(r"^\d{4,8}$", code):
+        return jsonify({"error": "Enter the 6-digit code from your text."}), 400
+
+    try:
+        check = _twilio().verify.v2.services(_verify_sid()) \
+            .verification_checks.create(to=phone, code=code)
+    except Exception as e:
+        err = str(e)
+        print(f"[SMS] opt-in verify error: {err}")
+        if "60202" in err:
+            return jsonify({"error": "Too many attempts. Request a new code."}), 429
+        return jsonify({"error": "Verification failed. Request a new code and try again."}), 400
+    if check.status != "approved":
+        return jsonify({"error": "Incorrect code. Please try again."}), 400
 
     try:
         from datetime import datetime, timezone
-        supabase.table("user_profiles").upsert({
-            "user_id":      user.id,
-            "phone_number": normalized,
-            "sms_opt_in":   True,
-            "sms_opt_in_at": datetime.now(timezone.utc).isoformat(),
-        }, upsert_resolution="user_id").execute()
-        return jsonify({"success": True})
+        now = datetime.now(timezone.utc).isoformat()
+        row = {
+            "user_id":           user.id,
+            "phone_number":      phone,
+            "sms_opt_in":        True,
+            "sms_opt_in_at":     now,
+            "phone_verified":    True,
+            "phone_verified_at": now,
+        }
+        if _valid_tz(tzname):
+            row["sms_timezone"] = tzname
+        supabase.table("user_profiles").upsert(row, on_conflict="user_id").execute()
+        return jsonify({"success": True, "phone": _mask_phone(phone)})
     except Exception as e:
-        print(f"[SMS] opt-in DB error: {e}")
+        err = str(e)
+        print(f"[SMS] opt-in DB error: {err}")
+        if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
+            return jsonify({"error": "That number is already linked to another account."}), 409
         return jsonify({"error": "Could not save your number. Please try again."}), 500
 
 
@@ -205,10 +274,7 @@ def sms_status():
 
         row   = res.data[0]
         phone = row.get("phone_number") or ""
-        # Mask: +1 (555) ***-1234
-        masked = None
-        if phone and len(phone) >= 10:
-            masked = phone[:-4].replace(phone[-7:-4], "***") + phone[-4:]
+        masked = _mask_phone(phone) or None
 
         return jsonify({
             "opted_in":    bool(row.get("sms_opt_in")),
@@ -259,10 +325,10 @@ def log_sms():
     body = request.get_json(silent=True) or {}
     try:
         supabase.table("sms_log").insert({
-            "user_id":      user.id,
-            "message_type": body.get("message_type", "unknown"),
-            "message_body": body.get("message_body", ""),
-            "status":       body.get("status", "sent"),
+            "user_id":   user.id,
+            "sms_type":  body.get("sms_type") or body.get("message_type", "unknown"),
+            "body":      body.get("body") or body.get("message_body", ""),
+            "direction": body.get("direction", "outbound"),
         }).execute()
         return jsonify({"success": True})
     except Exception as e:
@@ -282,11 +348,186 @@ def get_sms_log():
 
     try:
         res = supabase.table("sms_log") \
-            .select("message_type,message_body,status,created_at") \
+            .select("sms_type,body,direction,sent_at") \
             .eq("user_id", user.id) \
-            .order("created_at", desc=True) \
+            .order("sent_at", desc=True) \
             .limit(20).execute()
-        return jsonify(res.data or [])
+        return jsonify({"messages": res.data or []})
     except Exception as e:
         print(f"[SMS] get-log error: {e}")
-        return jsonify([])
+        return jsonify({"messages": []})
+
+
+# ── Notification preferences ──────────────────────────────────────────────────
+
+@sms_bp.route("/api/sms/preferences", methods=["GET"])
+def get_preferences():
+    """Current notification settings for the signed-in user."""
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        res = supabase.table("user_profiles") \
+            .select("phone_number,sms_opt_in,phone_verified,sms_pref_hour,sms_timezone,sms_types") \
+            .eq("user_id", user.id).limit(1).execute()
+        row = (res.data or [{}])[0]
+    except Exception as e:
+        print(f"[SMS] prefs read error: {e}")
+        row = {}
+    types = row.get("sms_types")
+    return jsonify({
+        "has_phone":  bool(row.get("phone_number")),
+        "verified":   bool(row.get("phone_verified")),
+        "enabled":    bool(row.get("sms_opt_in")),
+        "phone":      _mask_phone(row.get("phone_number") or "") or None,
+        "hour":       8 if row.get("sms_pref_hour") is None else row.get("sms_pref_hour"),
+        "timezone":   row.get("sms_timezone") or "",
+        "types":      types if isinstance(types, list) else _ALL_TYPES,
+    })
+
+
+@sms_bp.route("/api/sms/preferences", methods=["POST"])
+def save_preferences():
+    """
+    Update any subset of: enabled (bool), hour (0-23), timezone (IANA name),
+    types (list of cliff|labs|protein|weekly). Turning alerts back on requires
+    a number that was already verified by code.
+    """
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    body, update = (request.get_json(silent=True) or {}), {}
+
+    if "hour" in body:
+        try:
+            hour = int(body["hour"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "Pick a valid time."}), 400
+        if not 0 <= hour <= 23:
+            return jsonify({"error": "Pick a valid time."}), 400
+        update["sms_pref_hour"] = hour
+
+    if "timezone" in body:
+        if not _valid_tz((body.get("timezone") or "").strip()):
+            return jsonify({"error": "Unknown time zone."}), 400
+        update["sms_timezone"] = body["timezone"].strip()
+
+    if "types" in body:
+        t = body.get("types")
+        if not isinstance(t, list) or any(x not in _ALL_TYPES for x in t):
+            return jsonify({"error": "Invalid alert types."}), 400
+        update["sms_types"] = sorted(set(t), key=_ALL_TYPES.index)
+
+    if "enabled" in body:
+        enabled = bool(body["enabled"])
+        if enabled:
+            res = supabase.table("user_profiles").select("phone_number,phone_verified") \
+                .eq("user_id", user.id).limit(1).execute()
+            row = (res.data or [{}])[0]
+            if not (row.get("phone_number") and row.get("phone_verified")):
+                return jsonify({"error": "Verify your mobile number first."}), 400
+        update["sms_opt_in"] = enabled
+
+    if not update:
+        return jsonify({"error": "Nothing to update."}), 400
+    try:
+        supabase.table("user_profiles").update(update).eq("user_id", user.id).execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[SMS] prefs save error: {e}")
+        return jsonify({"error": "Could not save your settings."}), 500
+
+
+# ── Smart landing: record a visit, report what changed since the last one ─────
+
+@sms_bp.route("/api/visit", methods=["POST"])
+def record_visit():
+    """
+    Called once when the app opens. Stores last_seen_at and returns what changed
+    since the user's previous visit, so the home screen can lead with it.
+
+    Body (optional): { "code": "<10-char tag from the SMS link>" }
+    A visit within 30 minutes of the last one is treated as the same session, so
+    refreshing the page never erases the "since you were last here" window.
+    """
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    body = request.get_json(silent=True) or {}
+    code = re.sub(r"[^a-z0-9]", "", str(body.get("code") or "").lower())[:16]
+    now  = datetime.now(timezone.utc)
+
+    try:
+        res = supabase.table("user_profiles") \
+            .select("last_seen_at,prev_seen_at,last_dose_date,medication_name,glp1_status") \
+            .eq("user_id", user.id).limit(1).execute()
+    except Exception as e:
+        print(f"[VISIT] read error: {e}")
+        return jsonify({"returning": False})
+    if not res.data:
+        return jsonify({"returning": False})
+
+    row  = res.data[0]
+    last = _parse_ts(row.get("last_seen_at"))
+    if last is None:
+        prev = None
+    elif now - last > timedelta(minutes=30):
+        prev = last
+    else:
+        prev = _parse_ts(row.get("prev_seen_at"))
+
+    try:
+        supabase.table("user_profiles").update({
+            "last_seen_at": now.isoformat(),
+            "prev_seen_at": prev.isoformat() if prev else None,
+        }).eq("user_id", user.id).execute()
+    except Exception as e:
+        print(f"[VISIT] write error: {e}")
+
+    out = {"returning": prev is not None, "from_sms": None}
+
+    # Which text brought them here? Mark it clicked.
+    if code:
+        try:
+            m = supabase.table("sms_log").select("id,sms_type") \
+                .eq("user_id", user.id).eq("short_code", code).limit(1).execute()
+            if m.data:
+                out["from_sms"] = m.data[0].get("sms_type")
+                supabase.table("sms_log").update({"clicked_at": now.isoformat()}) \
+                    .eq("id", m.data[0]["id"]).execute()
+        except Exception as e:
+            print(f"[VISIT] click tag error: {e}")
+
+    if prev is None:
+        return jsonify(out)
+
+    away = now - prev
+    out["hours_away"] = int(away.total_seconds() // 3600)
+    out["days_away"]  = away.days
+
+    # Drug level then vs now (only for users with a dose date)
+    try:
+        from datetime import date as _date
+        from services.sms_dispatch import drug_pct
+        if row.get("last_dose_date") and row.get("glp1_status") in ("stopped", "tapering"):
+            ld = _date.fromisoformat(str(row["last_dose_date"])[:10])
+            out["drug_then"]  = drug_pct(ld, row.get("medication_name"), prev.date())
+            out["drug_now"]   = drug_pct(ld, row.get("medication_name"), now.date())
+            out["days_since"] = (now.date() - ld).days
+    except Exception as e:
+        print(f"[VISIT] drug calc error: {e}")
+
+    # How much did they log since last visit?
+    try:
+        lg = supabase.table("behavioral_logs").select("id") \
+            .eq("user_id", user.id).gte("created_at", prev.isoformat()).limit(50).execute()
+        out["logs_since"] = len(lg.data or [])
+    except Exception:
+        out["logs_since"] = 0
+
+    return jsonify(out)

@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <style>
 /* Cliff Alert System + Trend Chart */
 .ca-item{border-radius:10px;padding:10px 14px;margin-bottom:8px;font-size:13px;line-height:1.5;}
@@ -143,6 +143,15 @@
 .sms-modal-actions{display:flex;gap:10px;margin-top:16px;}
 .sms-modal-confirm{flex:1;padding:12px 0;border-radius:10px;border:none;background:var(--signal);color:#0a0b0e;font-size:.88rem;font-weight:700;cursor:pointer;}
 .sms-modal-cancel{padding:12px 16px;border-radius:10px;border:1px solid var(--border);background:none;color:var(--text-2);font-size:.88rem;cursor:pointer;}
+.home-since{width:100%;max-width:520px;margin:0 auto 12px;padding:14px 16px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);border-left:3px solid var(--signal);animation:fadeIn .4s ease;}
+.home-since-title{font-size:.78rem;font-weight:700;color:var(--text);margin-bottom:6px;}
+.home-since-list{list-style:none;margin:0;padding:0;font-size:.8rem;color:var(--text-2);line-height:1.55;}
+.home-since-list li{padding:2px 0;}
+.home-since-list b{color:var(--signal);font-weight:700;}
+.np-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:.86rem;color:var(--text);}
+.np-row:first-of-type{border-top:none;}
+.np-sub{font-size:.72rem;color:var(--text-3);margin-top:2px;line-height:1.4;}
+.np-modal{max-height:88vh;overflow-y:auto;}
 .sms-modal-note{font-size:.7rem;color:var(--text-3);margin-top:12px;line-height:1.6;text-align:center;}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 
@@ -200,16 +209,16 @@
 
     <nav class="sb-nav">
       <button class="nav-item active" id="navHome"   data-view="home">
-        <i class="fa-solid fa-house-medical"></i><span>Today's Brief</span>
+        <i class="fa-solid fa-house-medical"></i><span class="nl">Today's Brief</span><span class="ns">Today</span>
       </button>
       <button class="nav-item"        id="navChat"    data-view="chat">
-        <i class="fa-solid fa-comments"></i><span>Chat with PHI</span>
+        <i class="fa-solid fa-comments"></i><span class="nl">Chat with PHI</span><span class="ns">Chat</span>
       </button>
       <button class="nav-item"         id="navHealth" data-view="health">
-        <i class="fa-solid fa-gauge-high"></i><span>My Health</span>
+        <i class="fa-solid fa-gauge-high"></i><span class="nl">My Health</span><span class="ns">Health</span>
       </button>
       <button class="nav-item"         id="navReports" data-view="reports">
-        <i class="fa-solid fa-file-medical"></i><span>Lab Reports</span>
+        <i class="fa-solid fa-file-medical"></i><span class="nl">Lab Reports</span><span class="ns">Labs</span>
       </button>
       <!-- BUG-UI-FIX: Feedback moved from floating FAB to sidebar so it's reachable on both mobile and desktop -->
       <button class="nav-item" id="navFeedbackBtn" onclick="openFeedback()">
@@ -234,6 +243,12 @@
         <i class="fa-solid fa-ellipsis-vertical user-more-icon"></i>
 
         <div id="userDropdown" class="user-dropdown" aria-hidden="true">
+          <button class="dd-item" id="notifSettingsBtn" onclick="document.getElementById('userDropdown').setAttribute('aria-hidden','true');openNotifSettings();">
+            <i class="fa-regular fa-bell"></i><span>Notification settings</span>
+          </button>
+          <button class="dd-item dd-mobile-only" onclick="document.getElementById('userDropdown').setAttribute('aria-hidden','true');openFeedback();">
+            <i class="fa-regular fa-comment-dots"></i><span>Share feedback</span>
+          </button>
           <button class="dd-item" id="themeToggleBtn">
             <i class="fa-solid fa-moon" id="themeIcon"></i>
             <span id="themeLabel">Light Mode</span>
@@ -324,6 +339,12 @@
               </div>
               <div id="homeDrugLabel" style="font-size:.68rem;color:var(--text-3);margin-top:4px;text-align:left;line-height:1.5;"></div>
             </div>
+          </div>
+
+          <!-- Since you were last here (filled by renderSince; hidden on first visit / same-day refresh) -->
+          <div id="homeSinceCard" class="home-since" style="display:none;" aria-live="polite">
+            <div class="home-since-title" id="homeSinceTitle"></div>
+            <ul class="home-since-list" id="homeSinceList"></ul>
           </div>
 
           <!-- PHI Daily Observation (speaks first) -->
@@ -1648,6 +1669,8 @@ function handleMealPhoto(input) {
         food_noise:   { q: 'Is food noise better today compared to yesterday?',    yes: 'Yes, quieter',   no: 'Still loud — what should I do' },
         weekly_brief: { q: 'Did you read your weekly PHI brief?',                  yes: 'Yes',            no: 'Show me my weekly summary' },
         lab_overdue:  { q: 'Did you schedule your blood work yet?',                yes: 'Yes, scheduled', no: 'Help me find a lab' },
+        protein_gap:  { q: 'Ready to log today\'s protein?',                      yes: 'Yes, logging now', no: 'Help me hit my protein target' },
+        lab_anomaly:  { q: 'Want a doctor brief for your latest lab flag?',        yes: 'Yes, create it', no: 'Explain this lab result' },
       };
       const def = qMap[lastOut.sms_type];
       if (!def) return;
@@ -1698,9 +1721,88 @@ function handleMealPhoto(input) {
     if (banner) banner.style.display = 'none';
   };
 
+  /* ── International phone helpers (country picker + E.164) ───────────────── */
+  const PHONE_COUNTRIES = ("AF:93:Afghanistan|AL:355:Albania|DZ:213:Algeria|AD:376:Andorra|AO:244:Angola|AR:54:Argentina|AM:374:Armenia|AU:61:Australia|AT:43:Austria|AZ:994:Azerbaijan|BS:1:Bahamas|BH:973:Bahrain|BD:880:Bangladesh|BB:1:Barbados|BY:375:Belarus|BE:32:Belgium|BZ:501:Belize|BJ:229:Benin|BT:975:Bhutan|BO:591:Bolivia|BA:387:Bosnia and Herzegovina|BW:267:Botswana|BR:55:Brazil|BN:673:Brunei|BG:359:Bulgaria|BF:226:Burkina Faso|BI:257:Burundi|KH:855:Cambodia|CM:237:Cameroon|CA:1:Canada|TD:235:Chad|CL:56:Chile|CN:86:China|CO:57:Colombia|CG:242:Congo|CD:243:Congo (DRC)|CR:506:Costa Rica|CI:225:Côte d'Ivoire|HR:385:Croatia|CU:53:Cuba|CY:357:Cyprus|CZ:420:Czechia|DK:45:Denmark|DJ:253:Djibouti|DO:1:Dominican Republic|EC:593:Ecuador|EG:20:Egypt|SV:503:El Salvador|ER:291:Eritrea|EE:372:Estonia|SZ:268:Eswatini|ET:251:Ethiopia|FJ:679:Fiji|FI:358:Finland|FR:33:France|GA:241:Gabon|GM:220:Gambia|GE:995:Georgia|DE:49:Germany|GH:233:Ghana|GI:350:Gibraltar|GR:30:Greece|GT:502:Guatemala|GN:224:Guinea|GY:592:Guyana|HT:509:Haiti|HN:504:Honduras|HK:852:Hong Kong|HU:36:Hungary|IS:354:Iceland|IN:91:India|ID:62:Indonesia|IR:98:Iran|IQ:964:Iraq|IE:353:Ireland|IL:972:Israel|IT:39:Italy|JM:1:Jamaica|JP:81:Japan|JO:962:Jordan|KZ:7:Kazakhstan|KE:254:Kenya|XK:383:Kosovo|KW:965:Kuwait|KG:996:Kyrgyzstan|LA:856:Laos|LV:371:Latvia|LB:961:Lebanon|LS:266:Lesotho|LR:231:Liberia|LY:218:Libya|LI:423:Liechtenstein|LT:370:Lithuania|LU:352:Luxembourg|MO:853:Macau|MG:261:Madagascar|MW:265:Malawi|MY:60:Malaysia|MV:960:Maldives|ML:223:Mali|MT:356:Malta|MR:222:Mauritania|MU:230:Mauritius|MX:52:Mexico|MD:373:Moldova|MC:377:Monaco|MN:976:Mongolia|ME:382:Montenegro|MA:212:Morocco|MZ:258:Mozambique|MM:95:Myanmar|NA:264:Namibia|NP:977:Nepal|NL:31:Netherlands|NZ:64:New Zealand|NI:505:Nicaragua|NE:227:Niger|NG:234:Nigeria|MK:389:North Macedonia|NO:47:Norway|OM:968:Oman|PK:92:Pakistan|PS:970:Palestine|PA:507:Panama|PG:675:Papua New Guinea|PY:595:Paraguay|PE:51:Peru|PH:63:Philippines|PL:48:Poland|PT:351:Portugal|PR:1:Puerto Rico|QA:974:Qatar|RO:40:Romania|RU:7:Russia|RW:250:Rwanda|WS:685:Samoa|SM:378:San Marino|SA:966:Saudi Arabia|SN:221:Senegal|RS:381:Serbia|SL:232:Sierra Leone|SG:65:Singapore|SK:421:Slovakia|SI:386:Slovenia|SO:252:Somalia|ZA:27:South Africa|KR:82:South Korea|ES:34:Spain|LK:94:Sri Lanka|SD:249:Sudan|SR:597:Suriname|SE:46:Sweden|CH:41:Switzerland|SY:963:Syria|TW:886:Taiwan|TJ:992:Tajikistan|TZ:255:Tanzania|TH:66:Thailand|TG:228:Togo|TO:676:Tonga|TT:1:Trinidad and Tobago|TN:216:Tunisia|TR:90:Türkiye|TM:993:Turkmenistan|UG:256:Uganda|UA:380:Ukraine|AE:971:United Arab Emirates|GB:44:United Kingdom|US:1:United States|UY:598:Uruguay|UZ:998:Uzbekistan|VE:58:Venezuela|VN:84:Vietnam|YE:967:Yemen|ZM:260:Zambia|ZW:263:Zimbabwe")
+    .split('|').map(function (s) { var p = s.split(':'); return { iso: p[0], dial: p[1], name: p[2] }; })
+    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  
+  function phoneFlag(iso) {
+    try { return String.fromCodePoint.apply(null, iso.split('').map(function (c) { return 0x1F1E6 + c.charCodeAt(0) - 65; })); }
+    catch (e) { return ''; }
+  }
+  function phoneDefaultIso() {
+    try {
+      var r = new Intl.Locale(navigator.language).maximize().region;
+      if (r && PHONE_COUNTRIES.some(function (c) { return c.iso === r; })) return r;
+    } catch (e) {}
+    return 'US';
+  }
+  function phoneCountry(sel) {
+    return PHONE_COUNTRIES.find(function (c) { return c.iso === sel.value; }) || PHONE_COUNTRIES.find(function (c) { return c.iso === 'US'; });
+  }
+  /* Fill a <select> with every country and keep the "+code" prefix badge in sync. */
+  function initPhoneField(sel, input, prefixEl) {
+    if (!sel || !input) return;
+    sel.innerHTML = PHONE_COUNTRIES.map(function (c) {
+      return '<option value="' + c.iso + '">' + phoneFlag(c.iso) + ' ' + c.name + ' (+' + c.dial + ')</option>';
+    }).join('');
+    sel.value = phoneDefaultIso();
+    function sync() {
+      var c = phoneCountry(sel);
+      if (prefixEl) {
+        prefixEl.textContent = '+' + c.dial;
+        input.style.paddingLeft = (prefixEl.offsetWidth + 22) + 'px';
+      }
+      input.placeholder = c.dial === '1' ? '(555) 000-0000' : 'Mobile number';
+      input.value = formatPhoneInput(c, input.value);
+    }
+    sel.addEventListener('change', sync);
+    input.addEventListener('input', function () { input.value = formatPhoneInput(phoneCountry(sel), input.value); });
+    sync();
+  }
+  function formatPhoneInput(c, val) {
+    var d = (val || '').replace(/\D/g, '');
+    if (c.dial === '1') {
+      d = d.slice(0, 10);
+      if (d.length <= 3) return d;
+      if (d.length <= 6) return '(' + d.slice(0, 3) + ') ' + d.slice(3);
+      return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
+    }
+    return d.slice(0, 15 - c.dial.length);
+  }
+  /* → { e164, national, country } or { error } */
+  function parsePhone(sel, input) {
+    var c = phoneCountry(sel), d = (input.value || '').replace(/\D/g, '');
+    if (c.dial === '1') {
+      if (d.length === 11 && d[0] === '1') d = d.slice(1);
+      if (d.length !== 10) return { error: 'Enter a 10-digit number for ' + c.name + '.' };
+    } else {
+      d = d.replace(/^0+/, '');                       // drop national trunk prefix (e.g. 07xxx → 7xxx)
+      if (d.length < 6 || d.length + c.dial.length > 15) return { error: 'Enter a valid mobile number for ' + c.name + '.' };
+    }
+    return { e164: '+' + c.dial + d, national: d, country: c };
+  }
+  /* Set a country select + input from an E.164 number. Keeps the current country
+     when its dial code matches (so +1 / +7 shared codes stay as the user picked). */
+  function setPhoneFromE164(sel, input, e164) {
+    var digits = (e164 || '').replace(/\D/g, ''), best = phoneCountry(sel);
+    if (digits.indexOf(best.dial) !== 0) {
+      best = null;
+      PHONE_COUNTRIES.forEach(function (c) {
+        if (digits.indexOf(c.dial) === 0 && (!best || c.dial.length > best.dial.length)) best = c;
+      });
+    }
+    if (!best) return;
+    sel.value = best.iso;
+    sel.dispatchEvent(new Event('change'));
+    input.value = formatPhoneInput(best, digits.slice(best.dial.length));
+  }
+  
+
   // ── SMS Opt-In Modal ──────────────────────────────────────────────────────
   window.openSmsOptInModal = function() {
     if ($('smsOptInModal')) return;
+    _smsSentTo = null;
     const modal = document.createElement('div');
     modal.className = 'sms-modal-backdrop';
     modal.id = 'smsOptInModal';
@@ -1708,16 +1810,25 @@ function handleMealPhoto(input) {
       <div class="sms-modal">
         <div class="sms-modal-title">📱 Enable PHI Alerts</div>
         <div class="sms-modal-sub">
-          PHI will text you once a day — only when it spots something worth your attention.
+          PHI will text you at most once a day, at a time you choose — only when it spots something worth your attention.
           Cliff alerts, hunger peaks, your weekly brief. Reply YES or NO right from your messages.
         </div>
-        <label class="sms-modal-label" for="smsPhoneInput">Your US mobile number</label>
-        <input type="tel" id="smsPhoneInput" class="sms-modal-input"
-          placeholder="+1 (555) 000-0000" autocomplete="tel">
+        <label class="sms-modal-label" for="smsPhoneInput">Your mobile number</label>
+        <select id="smsCountry" class="sms-modal-input" style="margin-bottom:8px;" aria-label="Country"></select>
+        <div style="position:relative;">
+          <span id="smsDial" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:600;pointer-events:none;">+1</span>
+          <input type="tel" id="smsPhoneInput" class="sms-modal-input" placeholder="(555) 000-0000" autocomplete="tel-national" maxlength="20">
+        </div>
+        <div id="smsOtpWrap" style="display:none;margin-top:10px;">
+          <label class="sms-modal-label" for="smsOtpInput">6-digit code we texted you</label>
+          <input type="text" id="smsOtpInput" class="sms-modal-input" placeholder="000000" maxlength="6"
+            inputmode="numeric" autocomplete="one-time-code"
+            style="text-align:center;font-size:1.4rem;font-weight:700;letter-spacing:6px;">
+        </div>
         <div class="sms-modal-actions">
           <button class="sms-modal-cancel" onclick="closeSmsModal()">Cancel</button>
-          <button class="sms-modal-confirm" onclick="submitSmsOptIn()">
-            <i class="fa-solid fa-check" style="margin-right:5px;"></i>Turn on alerts
+          <button class="sms-modal-confirm" id="smsConfirmBtn" onclick="submitSmsOptIn()">
+            <i class="fa-solid fa-paper-plane" style="margin-right:5px;"></i>Send code
           </button>
         </div>
         <div class="sms-modal-note">
@@ -1727,6 +1838,7 @@ function handleMealPhoto(input) {
       </div>
     `;
     document.body.appendChild(modal);
+    initPhoneField($('smsCountry'), $('smsPhoneInput'), $('smsDial'));
     setTimeout(function() { const inp = $('smsPhoneInput'); if (inp) inp.focus(); }, 100);
   };
 
@@ -1735,38 +1847,209 @@ function handleMealPhoto(input) {
     if (m) m.remove();
   };
 
+  var _smsSentTo = null;   // number a code was sent to
+
   window.submitSmsOptIn = async function() {
     const inp = $('smsPhoneInput');
-    if (!inp) return;
-    const phone = inp.value.trim();
-    if (!phone || phone.replace(/\D/g,'').length < 10) {
-      inp.style.borderColor = '#ef4444';
-      inp.focus();
+    const btn = $('smsConfirmBtn');
+    if (!inp || !btn) return;
+    const API_ROOT = 'https://api.curabook.com';
+    const fail = function(msg) { if (typeof toast === 'function') toast(msg, 'err'); };
+
+    // Step 1 — send the verification code
+    if (!_smsSentTo) {
+      const parsed = parsePhone($('smsCountry'), inp);
+      if (parsed.error) { inp.style.borderColor = '#ef4444'; fail(parsed.error); inp.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const r = await fetch(API_ROOT + '/api/sms/send-otp', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone: parsed.e164 })
+        });
+        const d = await r.json().catch(function() { return {}; });
+        if (!r.ok || !d.success) throw new Error(d.error || 'Could not send code');
+        _smsSentTo = parsed.e164;
+        $('smsCountry').disabled = true; inp.disabled = true;
+        $('smsOtpWrap').style.display = 'block';
+        $('smsOtpInput').focus();
+        btn.innerHTML = '<i class="fa-solid fa-check" style="margin-right:5px;"></i>Verify &amp; turn on';
+        if (typeof toast === 'function') toast('Code sent to ' + parsed.e164, 'ok');
+      } catch(e) { btn.innerHTML = '<i class="fa-solid fa-paper-plane" style="margin-right:5px;"></i>Send code'; fail(e.message); }
+      btn.disabled = false;
       return;
     }
-    const btn = document.querySelector('.sms-modal-confirm');
-    if (btn) { btn.disabled = true; btn.textContent = 'Turning on…'; }
+
+    // Step 2 — server checks the code and saves the number only if it is correct
+    const code = ($('smsOtpInput').value || '').trim();
+    if (code.length < 4) { $('smsOtpInput').style.borderColor = '#ef4444'; return; }
+    btn.disabled = true; btn.textContent = 'Verifying…';
     try {
       const sb = window._sb;
       if (!sb) throw new Error('Not authenticated');
       const { data: { session } } = await sb.auth.getSession();
       if (!session) throw new Error('No session');
-      const r = await fetch('https://api.curabook.com/api/sms/opt-in', {
+      const r = await fetch(API_ROOT + '/api/sms/opt-in', {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: phone })
+        body: JSON.stringify({ phone_number: _smsSentTo, code: code, timezone: browserTz() })
       });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed');
+      const d = await r.json().catch(function() { return {}; });
+      if (!r.ok) throw new Error(d.error || 'Verification failed');
+      _smsSentTo = null;
       window.closeSmsModal();
       window.dismissSmsOptIn();
-      // Show toast — toast() is a plain global defined in script.js
-      if (typeof toast === 'function') toast('✓ SMS alerts enabled — watch for a welcome text', 'ok');
+      if (typeof toast === 'function') toast('✓ Number verified — SMS alerts are on', 'ok');
     } catch(e) {
-      if (btn) { btn.disabled = false; btn.textContent = 'Turn on alerts'; }
-      const inp2 = $('smsPhoneInput');
-      if (inp2) { inp2.style.borderColor = '#ef4444'; }
-      if (typeof toast === 'function') toast('Error: ' + e.message, 'err');
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-check" style="margin-right:5px;"></i>Verify &amp; turn on';
+      fail(e.message);
+    }
+  };
+
+
+  // ── Time zone / authed API helpers ────────────────────────────────────────
+  function browserTz() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+  }
+  async function phiApi(path, opts) {
+    const sb = window._sb;
+    if (!sb) throw new Error('Not signed in');
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Not signed in');
+    opts = opts || {};
+    const r = await fetch('https://api.curabook.com' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    const d = await r.json().catch(function() { return {}; });
+    if (!r.ok) throw new Error(d.error || 'Request failed');
+    return d;
+  }
+
+  // ── Smart landing: "since you were last here" ─────────────────────────────
+  function renderSince(v) {
+    const card = $('homeSinceCard');
+    if (!card) return;
+    if (!v || !v.returning || (v.hours_away < 6 && !v.from_sms)) { card.style.display = 'none'; return; }
+
+    const d = v.days_away || 0;
+    const when = v.hours_away < 24 ? 'earlier today' : (d === 1 ? 'yesterday' : d + ' days ago');
+    const title = d >= 7 ? 'Welcome back — here is the short version'
+                : v.from_sms ? 'You opened this from your text'
+                : 'Since you were last here (' + when + ')';
+    const rows = [];
+
+    if (v.days_since != null) {
+      rows.push('Day <b>' + v.days_since + '</b> since your last dose');
+    }
+    if (v.drug_then != null && v.drug_now != null && Math.abs(v.drug_then - v.drug_now) >= 1) {
+      rows.push('Drug level <b>' + Math.round(v.drug_then) + '% → ' + Math.round(v.drug_now) + '%</b>');
+    }
+    if (v.logs_since > 0) {
+      rows.push('You logged <b>' + v.logs_since + '</b> ' + (v.logs_since === 1 ? 'entry' : 'entries') + ' since then');
+    } else if (d >= 2) {
+      rows.push('No new logs since — a 10-second protein log keeps your shield accurate');
+    }
+    if (!rows.length) { card.style.display = 'none'; return; }
+
+    $('homeSinceTitle').textContent = title;
+    $('homeSinceList').innerHTML = rows.map(function(t) { return '<li>' + t + '</li>'; }).join('');
+    card.style.display = 'block';
+  }
+
+  // Called once per app open: records the visit (and which text brought them) → card
+  async function loadSinceCard() {
+    try {
+      let code = '';
+      try {
+        const u = new URL(window.location.href);
+        code = u.searchParams.get('s') || '';
+        if (code) { u.searchParams.delete('s'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }
+      } catch (e) {}
+      if (window.__phiVisitDone) return;
+      window.__phiVisitDone = true;
+      renderSince(await phiApi('/api/visit', { method: 'POST', body: { code: code } }));
+    } catch (e) { /* non-fatal — home still works without it */ }
+  }
+  window.addEventListener('phi:authed', loadSinceCard);
+
+  // ── Notification settings (when / what to text) ───────────────────────────
+  function fmtHour(h) { return (h % 12 === 0 ? 12 : h % 12) + ':00 ' + (h < 12 ? 'AM' : 'PM'); }
+  const NP_TYPES = [
+    ['cliff',   'Cliff-window alerts',   'Heads-up during your highest-risk days'],
+    ['protein', 'Protein reminders',     'When nothing has been logged for 2 days'],
+    ['labs',    'Lab flags',             'When a recent result needs a look (no values in texts)'],
+    ['weekly',  'Sunday check-in',       'One short weekly nudge']
+  ];
+
+  window.closeNotifSettings = function() { const m = $('notifModal'); if (m) m.remove(); };
+
+  window.openNotifSettings = async function() {
+    if ($('notifModal')) return;
+    const modal = document.createElement('div');
+    modal.className = 'sms-modal-backdrop';
+    modal.id = 'notifModal';
+    modal.innerHTML = '<div class="sms-modal np-modal"><div class="sms-modal-title">🔔 Notification settings</div>' +
+      '<div class="sms-modal-sub" id="npBody">Loading…</div></div>';
+    modal.addEventListener('click', function(e) { if (e.target === modal) closeNotifSettings(); });
+    document.body.appendChild(modal);
+
+    let p;
+    try { p = await phiApi('/api/sms/preferences'); }
+    catch (e) { $('npBody').textContent = 'Could not load your settings. Please try again.'; return; }
+
+    const box = $('npBody');
+    if (!p.has_phone || !p.verified) {
+      box.innerHTML = 'Add and verify your mobile number to get text alerts at the time you choose.' +
+        '<div class="sms-modal-actions"><button class="sms-modal-cancel" onclick="closeNotifSettings()">Close</button>' +
+        '<button class="sms-modal-confirm" onclick="closeNotifSettings();openSmsOptInModal();">Add my number</button></div>';
+      return;
+    }
+
+    // Time zone list (falls back to a short list on older browsers)
+    let zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) {}
+    if (!zones.length) zones = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Berlin','Asia/Kolkata','Asia/Dubai','Asia/Singapore','Australia/Sydney'];
+    const tz = p.timezone || browserTz() || zones[0];
+    if (zones.indexOf(tz) < 0) zones.unshift(tz);
+
+    const hours = []; for (let h = 6; h <= 22; h++) hours.push(h);
+    const sel = 'class="sms-modal-input" style="width:auto;max-width:58%;padding:8px 10px;font-size:.85rem;"';
+
+    box.innerHTML =
+      '<div class="np-row"><div><b>Text alerts</b><div class="np-sub">Sent to ' + (p.phone || 'your number') + '</div></div>' +
+        '<input type="checkbox" id="npEnabled" ' + (p.enabled ? 'checked' : '') + ' style="width:20px;height:20px;accent-color:var(--signal);"></div>' +
+      '<div class="np-row"><div><b>Best time for me</b><div class="np-sub">At most one text a day, around this time</div></div>' +
+        '<select id="npHour" ' + sel + '>' + hours.map(function(h) { return '<option value="' + h + '"' + (h === p.hour ? ' selected' : '') + '>' + fmtHour(h) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="np-row"><div><b>My time zone</b></div>' +
+        '<select id="npTz" ' + sel + '>' + zones.map(function(z) { return '<option' + (z === tz ? ' selected' : '') + '>' + z + '</option>'; }).join('') + '</select></div>' +
+      '<div style="font-size:.72rem;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.08em;margin:14px 0 2px;">Text me about</div>' +
+      NP_TYPES.map(function(t) {
+        return '<div class="np-row"><div>' + t[1] + '<div class="np-sub">' + t[2] + '</div></div>' +
+          '<input type="checkbox" class="npType" value="' + t[0] + '" ' + (p.types.indexOf(t[0]) >= 0 ? 'checked' : '') +
+          ' style="width:20px;height:20px;accent-color:var(--signal);"></div>';
+      }).join('') +
+      '<div class="sms-modal-actions"><button class="sms-modal-cancel" onclick="closeNotifSettings()">Cancel</button>' +
+        '<button class="sms-modal-confirm" id="npSave" onclick="saveNotifSettings()">Save</button></div>' +
+      '<div class="sms-modal-note">Reply STOP to any text to opt out. <a href="#" onclick="closeNotifSettings();openSmsOptInModal();return false;" style="color:var(--signal);">Change number</a></div>';
+  };
+
+  window.saveNotifSettings = async function() {
+    const btn = $('npSave'); if (!btn) return;
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await phiApi('/api/sms/preferences', { method: 'POST', body: {
+        enabled:  $('npEnabled').checked,
+        hour:     parseInt($('npHour').value, 10),
+        timezone: $('npTz').value,
+        types:    Array.prototype.map.call(document.querySelectorAll('.npType:checked'), function(c) { return c.value; })
+      }});
+      closeNotifSettings();
+      if (typeof toast === 'function') toast('Notification settings saved', 'ok');
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'Save';
+      if (typeof toast === 'function') toast(e.message, 'err');
     }
   };
 

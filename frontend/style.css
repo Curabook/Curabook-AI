@@ -1256,3 +1256,36 @@ body::before {
   #main { padding: 0; }
   .chat-msg { break-inside: avoid; }
 }
+
+/* ══════════════════════════════════════════════════════════
+   21. MOBILE DRAWER — compact nav row so chat history gets the space
+   (phones & tablets; desktop keeps the full vertical sidebar)
+══════════════════════════════════════════════════════════ */
+.ns { display: none; }
+.dd-mobile-only { display: none; }
+
+@media (max-width: 1023px) {
+  .nl { display: none; }
+  .ns { display: inline; }
+  .dd-mobile-only { display: flex; }
+
+  /* 4 nav links become one row of icon tiles (was 5 stacked rows ≈ 230px → ≈ 66px) */
+  .sb-nav {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding: 8px 12px 6px;
+  }
+  .sb-nav .nav-item {
+    flex-direction: column; justify-content: center; gap: 5px;
+    min-height: 58px; margin: 0; padding: 8px 2px;
+    font-size: .68rem; line-height: 1.15; text-align: center;
+    border: 1px solid var(--border); border-radius: var(--r);
+  }
+  .sb-nav .nav-item i { width: auto; font-size: 1.05rem; }
+  .sb-nav .nav-item.active { border-color: transparent; }
+  /* Feedback now lives in the account menu on phones */
+  #navFeedbackBtn { display: none; }
+
+  .sb-divider { margin: 4px 14px; }
+  .sb-section-label { padding-top: 6px; }
+  .sb-history { padding-bottom: 12px; }
+}
