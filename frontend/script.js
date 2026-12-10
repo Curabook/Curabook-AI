@@ -1180,13 +1180,9 @@ function _parseUserBehavioralData(text) {
   const isReporting = reportingKeywords.some(kw => lowerText.includes(kw));
   if (!isReporting) return {};
 
-  for (const pattern of [
-    /(\d{2,3})\s*(?:g|grams?)\s+(?:of\s+)?protein/i,
-    /protein[:\s]+(\d{2,3})\s*(?:g|grams?)/i,
-  ]) {
-    const m = text.match(pattern);
-    if (m) { const v = parseInt(m[1]); if (v >= 10 && v <= 400) { metrics.protein = { value: v, unit: "g", date: today }; break; } }
-  }
+  // NOTE: protein is intentionally NOT parsed here. Protein typed in chat is logged exactly once,
+  // by the server's log_protein action (see interceptPHIActions) which ADDS to today's total.
+  // Parsing it here as well used to SET the total and then the action ADDED again (90g became 180g).
   for (const pattern of [/(\d{3,6})\s+steps/i, /steps[:\s]+(\d{3,6})/i, /walked?\s+(\d{3,6})/i]) {
     const m = text.match(pattern);
     if (m) { const v = parseInt(m[1]); if (v >= 0 && v <= 100000) { metrics.steps = { value: v, unit: "steps", date: today }; break; } }
@@ -1733,75 +1729,54 @@ function interceptPHIActions(text, userMessage) {
   if (!text) return text;
   let proteinValue = null;
 
-  // ── Method 1: Explicit JSON action from backend ───────────────────────
-  const actionMatch = text.match(/\{"action"\s*:\s*"log_protein"\s*,\s*"value"\s*:\s*([\d.]+)\s*\}/);
+  // The server decides when a message is a protein log and appends
+  // {"action":"log_protein","value":N}. That is the ONLY trigger — we no longer guess from
+  // the wording of PHI's reply (e.g. "yes" + any "90g protein" mention), which re-logged
+  // totals PHI was merely restating.
+  const actionMatch = text.match(/\{"action"\s*:\s*"log_protein"\s*,\s*"value"\s*:\s*([\d.]+)\s*(?:,\s*"mode"\s*:\s*"(add|set)"\s*)?\}/);
+  let proteinMode = "add";
   if (actionMatch) {
     proteinValue = parseFloat(actionMatch[1]);
+    if (actionMatch[2]) proteinMode = actionMatch[2];
     text = text.replace(actionMatch[0], '').trim();
   }
 
-  // ── Method 2: Fallback — scan PHI reply for protein logging statements ─
-  if (!proteinValue && userMessage) {
-    const msgLower = (userMessage || '').toLowerCase();
-    const replyLower = text.toLowerCase();
-
-    // User specified grams — only if message has explicit log intent
-    const hasLogIntent = /\b(add|log|track|record|save)\b/.test(msgLower);
-    const gramMsg = msgLower.match(/(\d+(?:\.\d+)?)\s*(?:g|gram|grams|gm)/);
-    if (gramMsg && hasLogIntent) proteinValue = parseFloat(gramMsg[1]);
-
-    // Never auto-log from PHI example lists (contains bullet points with ~Xg)
-    const isExampleResponse = /bullet|\*\s*\w.*~?\d+g|common estimate|for example|typically|on average/i.test(text);
-    if (isExampleResponse) proteinValue = null;
-
-    // User said yes/log it and PHI mentioned a number
-    const affirmatives = ['yes','log it','sure','ok','okay','add it','add','yep','yup','log','correct','log protein','add protein','add to shield','log to shield'];
-    const isAffirmative = affirmatives.some(a => msgLower === a || msgLower.startsWith(a + ' ') || msgLower.includes(a));
-
-    if (!proteinValue && isAffirmative) {
-      // Extract from PHI reply — look for "70 grams", "logged 70", "adding 70g" etc
-      const patterns = [
-        /logged\s+protein[:\s]+([\d.]+)/,
-        /log(?:ged|ging)?\s+([\d.]+)\s*g/,
-        /add(?:ed|ing)?\s+([\d.]+)\s*g/,
-        /([\d.]+)\s*g(?:ram)?s?\s+(?:of\s+)?protein/,
-        /protein[:\s]+([\d.]+)\s*g/,
-        /approximately\s+([\d.]+)\s*g/,
-        /around\s+([\d.]+)\s*g/,
-        /about\s+([\d.]+)\s*g/,
-        /estimate[d]?\s+([\d.]+)\s*g/,
-      ];
-      for (const p of patterns) {
-        const m = replyLower.match(p);
-        if (m) { proteinValue = parseFloat(m[1]); break; }
-      }
-    }
-
-    // PHI says "logged protein: 70" in its own message — always log
-    const loggedMatch = replyLower.match(/logged\s+protein[:\s]+([\d.]+)/);
-    if (loggedMatch) proteinValue = parseFloat(loggedMatch[1]);
-  }
-
-  // ── Execute if we found a value ───────────────────────────────────────
   if (proteinValue && proteinValue > 1 && proteinValue < 500) {
-    setTimeout(() => logProteinFromChat(proteinValue), 300);
+    setTimeout(() => logProteinFromChat(proteinValue, proteinMode), 300);
   }
-
   return text.trim();
 }
 
 // ── Log protein directly from chat confirmation ──────────────────────────
-async function logProteinFromChat(grams) {
+let _lastChatProtein = { grams: 0, at: 0 };
+
+// Today's Shield numbers as the app currently knows them (used by the home screen so it
+// never asks about something that is already logged).
+window.getTodayShield = function () {
+  return {
+    loaded:  !!_shieldLoaded,
+    protein: parseFloat(el("inputProtein")?.value) || 0,
+    steps:   parseFloat(el("inputSteps")?.value) || 0,
+    sleep:   parseFloat(el("inputSleep")?.value) || 0,
+    target:  _proteinTarget || 0,
+  };
+};
+
+async function logProteinFromChat(grams, mode) {
+  // Same amount twice within 30s = the same message processed twice → ignore the repeat
+  const now = Date.now();
+  if (grams === _lastChatProtein.grams && now - _lastChatProtein.at < 30000) return;
+  _lastChatProtein = { grams, at: now };
   const inp = el('inputProtein');
   if (inp) {
-    // ADD to existing value — do not overwrite
+    // "add" = one more meal on top of today's total; "set" = the user stated the day's total
     const current = parseFloat(inp.value) || 0;
-    const newTotal = Math.round((current + grams) * 10) / 10;
+    const newTotal = mode === "set" ? grams : Math.round((current + grams) * 10) / 10;
     inp.value = newTotal;
-    // Show toast confirming the addition
-    toast(`+${grams}g protein logged — ${newTotal}g total today ✓`);
+    toast(mode === "set" ? `Protein set to ${newTotal}g today ✓` : `+${grams}g protein logged — ${newTotal}g total today ✓`);
   }
   await updateShield();
+  window.dispatchEvent(new CustomEvent("phi:logged", { detail: { metric: "protein" } }));
   // Flash the shield section to show update
   const section = document.querySelector('.cp-section');
   if (section) {
