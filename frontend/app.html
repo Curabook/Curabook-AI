@@ -1644,43 +1644,104 @@ function handleMealPhoto(input) {
     }
   }
 
-  // Binary YES/NO question — pick the most relevant pending question
+  // Binary YES/NO question — based on what is ALREADY logged today, then on the last SMS.
+  function waitForShield(maxMs) {
+    return new Promise(function(resolve) {
+      var t0 = Date.now();
+      (function poll() {
+        var s = window.getTodayShield ? window.getTodayShield() : null;
+        if (s && s.loaded) return resolve(s);
+        if (Date.now() - t0 > maxMs) return resolve(s);
+        setTimeout(poll, 150);
+      })();
+    });
+  }
+
+  function hideBinaryQ() {
+    var area = $('homeResponseArea');
+    if (area) area.style.display = 'none';
+  }
+
+  function showDoneNote(text) {
+    var area = $('homeResponseArea'), qEl = $('homeResponseQ');
+    var yes = $('homeRespYes'), no = $('homeRespNo');
+    if (!area || !qEl) return;
+    qEl.textContent = text;
+    if (yes) yes.style.display = 'none';
+    if (no)  no.style.display  = 'none';
+    area.style.display = 'block';
+  }
+
+  function ask(question, yesText, noText) {
+    var yes = $('homeRespYes'), no = $('homeRespNo');
+    if (yes) yes.style.display = '';
+    if (no)  no.style.display  = '';
+    showBinaryQ(
+      question,
+      function() { switchView('chat'); setTimeout(function(){ fillChat(yesText); }, 400); },
+      function() { switchView('chat'); setTimeout(function(){ fillChat(noText); }, 400); }
+    );
+  }
+
   async function loadHomeBinaryQuestion(headers) {
-    // Pull last SMS log to see what PHI last asked
     try {
-      const API = 'https://api.curabook.com';
-      const lr = await fetch(API + '/api/sms/log', { headers });
-      if (!lr.ok) return;
-      const ld = await lr.json();
-      const lastOut = (ld.messages || []).find(function(m) { return m.direction === 'outbound'; });
-      if (!lastOut) {
-        // No SMS yet — ask a first-use question
-        showBinaryQ(
-          'Did you log any protein today?',
-          function() { switchView('chat'); setTimeout(function(){ fillChat('I logged my protein today'); }, 400); },
-          function() { switchView('chat'); setTimeout(function(){ fillChat('Help me hit my protein target today'); }, 400); }
-        );
+      var s = await waitForShield(4000);
+      var tgt = (s && s.target) || 0;
+      var proteinDone = s && s.loaded && s.protein > 0 && (tgt ? s.protein >= tgt * 0.9 : true);
+      var proteinSome = s && s.loaded && s.protein > 0 && !proteinDone;
+
+      // 1) Protein question only when nothing/not enough is logged
+      if (s && s.loaded && !s.protein) {
+        ask('Did you log any protein today?', 'I want to log my protein today', 'Help me hit my protein target today');
         return;
       }
-      // Map SMS type to a YES/NO question
-      const qMap = {
-        cliff_alert:  { q: 'Did you see the cliff alert PHI sent you?',           yes: 'Yes — I saw it', no: 'Tell me more about my cliff risk' },
-        peak_window:  { q: 'Did you log protein and steps today?',                 yes: 'Yes, logged',    no: 'Help me log my data' },
-        food_noise:   { q: 'Is food noise better today compared to yesterday?',    yes: 'Yes, quieter',   no: 'Still loud — what should I do' },
-        weekly_brief: { q: 'Did you read your weekly PHI brief?',                  yes: 'Yes',            no: 'Show me my weekly summary' },
-        lab_overdue:  { q: 'Did you schedule your blood work yet?',                yes: 'Yes, scheduled', no: 'Help me find a lab' },
-        protein_gap:  { q: 'Ready to log today\'s protein?',                      yes: 'Yes, logging now', no: 'Help me hit my protein target' },
-        lab_anomaly:  { q: 'Want a doctor brief for your latest lab flag?',        yes: 'Yes, create it', no: 'Explain this lab result' },
+      if (proteinSome) {
+        var left = Math.max(0, Math.round((tgt - s.protein) * 10) / 10);
+        ask('Protein: ' + s.protein + 'g of ' + tgt + 'g so far. Want ideas for the last ' + left + 'g?',
+            'Give me high-protein ideas for the remaining ' + left + 'g', 'No thanks, I will manage');
+        return;
+      }
+
+      // 2) Protein is done -> acknowledge and ask about the next gap
+      var done = proteinDone ? 'Protein done: ' + s.protein + 'g of ' + tgt + 'g \u2713' : '';
+      if (s && s.loaded && !s.steps) {
+        ask((done ? done + ' \u2014 ' : '') + 'Did you get your steps in today?', 'Help me log my steps', 'Help me get some movement in today');
+        return;
+      }
+      if (s && s.loaded && !s.sleep) {
+        ask((done ? done + ' \u2014 ' : '') + 'Did you log last night\u2019s sleep?', 'Help me log my sleep', 'Tips for better sleep tonight');
+        return;
+      }
+
+      // 3) Everything logged -> fall back to the last SMS topic (non-logging types only)
+      var lr = await fetch('https://api.curabook.com/api/sms/log', { headers });
+      var lastOut = null;
+      if (lr.ok) {
+        var ld = await lr.json();
+        lastOut = (ld.messages || []).find(function(m) { return m.direction === 'outbound'; });
+      }
+      var qMap = {
+        cliff_alert:  { q: 'Did you see the cliff alert PHI sent you?',         yes: 'Yes \u2014 I saw it', no: 'Tell me more about my cliff risk' },
+        food_noise:   { q: 'Is food noise better today compared to yesterday?', yes: 'Yes, quieter',       no: 'Still loud \u2014 what should I do' },
+        weekly_brief: { q: 'Did you read your weekly PHI brief?',               yes: 'Yes',                no: 'Show me my weekly summary' },
+        lab_overdue:  { q: 'Did you schedule your blood work yet?',             yes: 'Yes, scheduled',     no: 'Help me find a lab' },
+        lab_anomaly:  { q: 'Want a doctor brief for your latest lab flag?',     yes: 'Yes, create it',     no: 'Explain this lab result' },
       };
-      const def = qMap[lastOut.sms_type];
-      if (!def) return;
-      showBinaryQ(
-        def.q,
-        function() { switchView('chat'); setTimeout(function(){ fillChat(def.yes); }, 400); },
-        function() { switchView('chat'); setTimeout(function(){ fillChat(def.no); }, 400); }
-      );
+      var def = lastOut && qMap[lastOut.sms_type];
+      if (def) { ask(def.q, def.yes, def.no); return; }
+
+      showDoneNote(done ? done + ' \u2014 today\u2019s Shield is all logged.' : 'Today\u2019s Shield is all logged. Nice work.');
     } catch(e) {}
   }
+
+  // Keep the question honest: refresh after anything gets logged and when returning to Home
+  window.addEventListener('phi:logged', function() {
+    if (!window._sb) return;
+    window._sb.auth.getSession().then(function(r) {
+      var sess = r && r.data && r.data.session;
+      if (sess) loadHomeBinaryQuestion({ 'Authorization': 'Bearer ' + sess.access_token });
+    }).catch(function(){});
+  });
 
   function showBinaryQ(question, onYes, onNo) {
     const area = $('homeResponseArea');

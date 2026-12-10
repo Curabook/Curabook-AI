@@ -197,16 +197,20 @@ def phi_greeting():
         if last_upload_date:
             weeks_since_upload = (date.today() - date.fromisoformat(last_upload_date)).days // 7
 
-        # ── Behavioral logs today (optional — table may not exist yet) ─────
-        today_str = date.today().isoformat()
+        # ── Behavioral logs today — latest value per metric (columns: metric_name/value/date) ─
         todays_log = {}
         try:
-            logs_res = supabase.table("behavioral_logs").select(
-                "protein_g,sleep_hours,food_noise,steps"
-            ).eq("user_id", user.id).gte("logged_at", today_str).limit(1).execute()
-            todays_log = logs_res.data[0] if logs_res.data else {}
+            shield_today = _fetch_shield_data_now(supabase, user.id)
+            todays_log = {
+                "protein_g":   (shield_today.get("protein")    or {}).get("value", 0),
+                "sleep_hours": (shield_today.get("sleep")      or {}).get("value", 0),
+                "food_noise":  (shield_today.get("food_noise") or {}).get("value", 0),
+                "steps":       (shield_today.get("steps")      or {}).get("value", 0),
+            }
+            if not any(todays_log.values()):
+                todays_log = {}
         except Exception:
-            pass  # Table may not exist yet — non-fatal
+            pass  # non-fatal
 
         # ── Memory facts ────────────────────────────────────────────────────
         mem_res = supabase.table("conversation_memories").select(
@@ -2067,10 +2071,9 @@ def _inject_protein_action(user_message: str, reply: str, is_meal_photo: bool = 
         return reply  # Never log protein from a question
 
     protein_value = None
+    mode = "add"          # "add" = a meal on top of today's total, "set" = user stated the day's total
 
     # ── Trigger 1: MEAL PHOTO — auto-log from PHI's estimate ─────────────────
-    # PHI reply contains "Protein estimate: Xg" from MEAL_PHOTO structured data
-    # OR contains "estimating around Xg" — auto-log without asking user
     meal_patterns = [
         r'protein estimate:\s*([\d.]+)',
         r'estimating around\s*([\d.]+)g',
@@ -2087,34 +2090,52 @@ def _inject_protein_action(user_message: str, reply: str, is_meal_photo: bool = 
                 protein_value = float(m.group(1))
                 break
 
-    # ── Trigger 2: USER SPECIFIES GRAMS ──────────────────────────────────────
-    if not protein_value:
-        gram_match = _re.search(r'(\d+(?:\.\d+)?)\s*(?:g|gram|grams|gm)(?:\s|$)', msg_lower)
-        if gram_match:
-            protein_value = float(gram_match.group(1))
+    # ── Trigger 2: USER REPORTS GRAMS OF PROTEIN ─────────────────────────────
+    # The message must actually talk about protein ("30g carbs" is not protein) and must not
+    # be a negation ("I haven't logged protein yet" / "didn't hit my protein").
+    negations = ("haven't", "havent", "have not", "didn't", "didnt", "did not", "not yet",
+                 "no protein", "forgot", "missed", "skipped", "can't", "cant", "won't")
+    if not protein_value and 'protein' in msg_lower and not any(n in msg_lower for n in negations):
+        for pattern in [
+            r'(\d+(?:\.\d+)?)\s*(?:g|gm|gms|grams?)\s*(?:of\s+)?protein',
+            r'protein[^\d\n]{0,15}(\d+(?:\.\d+)?)\s*(?:g|gm|gms|grams?)\b',
+            r'(\d+(?:\.\d+)?)\s*protein\b',
+        ]:
+            m = _re.search(pattern, msg_lower)
+            if m:
+                protein_value = float(m.group(1))
+                # "…90g protein in total / so far today" states the day's total, not another meal
+                if any(w in msg_lower for w in ("in total", "total", "so far", "altogether",
+                                                "overall", "all day", "for the day")):
+                    mode = "set"
+                break
 
-    # ── Trigger 3: USER CONFIRMS AFFIRMATIVELY ────────────────────────────────
+    # ── Trigger 3: USER SAYS YES TO A LOGGING PROPOSAL ───────────────────────
+    # Only when PHI's reply is itself doing the logging. Replies that merely restate what is
+    # already logged ("you've logged 90g so far") must never log again.
     if not protein_value:
         affirmatives = ['yes', 'log it', 'sure', 'ok', 'okay', 'add it',
                         'yes please', 'go ahead', 'do it', 'yep', 'yup',
                         'correct', 'right', 'confirmed', 'log that', 'add that']
-        is_affirmative = any(msg_lower == a or msg_lower.startswith(a + ' ') or msg_lower.startswith(a + ',') for a in affirmatives)
-        if is_affirmative:
-            # Extract protein value from PHI reply
+        is_affirmative = any(msg_lower == a or msg_lower.startswith(a + ' ') or msg_lower.startswith(a + ',')
+                             for a in affirmatives)
+        reply_l = reply.lower()
+        restating = any(w in reply_l for w in ("already", "so far", "you've logged",
+                                               "you have logged", "you logged", "remaining"))
+        if is_affirmative and not restating:
             for pattern in [
-                r'(\d+(?:\.\d+)?)\s*g(?:rams?)?\s+(?:of\s+)?protein',
-                r'protein[^\d]+(\d+(?:\.\d+)?)\s*g',
-                r'log(?:ged)?\s+(\d+(?:\.\d+)?)g',
-                r'add(?:ing)?\s+(\d+(?:\.\d+)?)g',
-                r'(\d+(?:\.\d+)?)\s*g(?:rams?)? to your',
+                r"(?:i'll|i will|let me|going to|now)\s+(?:log|add)\s+(\d+(?:\.\d+)?)\s*g",
+                r'(?:logging|adding)\s+(\d+(?:\.\d+)?)\s*g',
+                r'(?:logged|added)\s+(\d+(?:\.\d+)?)\s*g',
+                r'(\d+(?:\.\d+)?)\s*g(?:rams?)?\s+to your',
             ]:
-                m = _re.search(pattern, reply.lower())
+                m = _re.search(pattern, reply_l)
                 if m:
                     protein_value = float(m.group(1))
                     break
 
     if protein_value and 1 < protein_value < 500:
-        action_json = f'{{"action":"log_protein","value":{protein_value}}}'
+        action_json = f'{{"action":"log_protein","value":{protein_value},"mode":"{mode}"}}'
         return reply.rstrip() + f'\n{action_json}'
 
     return reply
