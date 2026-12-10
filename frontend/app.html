@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <style>
 /* Cliff Alert System + Trend Chart */
 .ca-item{border-radius:10px;padding:10px 14px;margin-bottom:8px;font-size:13px;line-height:1.5;}
@@ -143,6 +143,15 @@
 .sms-modal-actions{display:flex;gap:10px;margin-top:16px;}
 .sms-modal-confirm{flex:1;padding:12px 0;border-radius:10px;border:none;background:var(--signal);color:#0a0b0e;font-size:.88rem;font-weight:700;cursor:pointer;}
 .sms-modal-cancel{padding:12px 16px;border-radius:10px;border:1px solid var(--border);background:none;color:var(--text-2);font-size:.88rem;cursor:pointer;}
+.home-since{width:100%;max-width:520px;margin:0 auto 12px;padding:14px 16px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);border-left:3px solid var(--signal);animation:fadeIn .4s ease;}
+.home-since-title{font-size:.78rem;font-weight:700;color:var(--text);margin-bottom:6px;}
+.home-since-list{list-style:none;margin:0;padding:0;font-size:.8rem;color:var(--text-2);line-height:1.55;}
+.home-since-list li{padding:2px 0;}
+.home-since-list b{color:var(--signal);font-weight:700;}
+.np-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border);font-size:.86rem;color:var(--text);}
+.np-row:first-of-type{border-top:none;}
+.np-sub{font-size:.72rem;color:var(--text-3);margin-top:2px;line-height:1.4;}
+.np-modal{max-height:88vh;overflow-y:auto;}
 .sms-modal-note{font-size:.7rem;color:var(--text-3);margin-top:12px;line-height:1.6;text-align:center;}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 
@@ -200,16 +209,16 @@
 
     <nav class="sb-nav">
       <button class="nav-item active" id="navHome"   data-view="home">
-        <i class="fa-solid fa-house-medical"></i><span>Today's Brief</span>
+        <i class="fa-solid fa-house-medical"></i><span class="nl">Today's Brief</span><span class="ns">Today</span>
       </button>
       <button class="nav-item"        id="navChat"    data-view="chat">
-        <i class="fa-solid fa-comments"></i><span>Chat with PHI</span>
+        <i class="fa-solid fa-comments"></i><span class="nl">Chat with PHI</span><span class="ns">Chat</span>
       </button>
       <button class="nav-item"         id="navHealth" data-view="health">
-        <i class="fa-solid fa-gauge-high"></i><span>My Health</span>
+        <i class="fa-solid fa-gauge-high"></i><span class="nl">My Health</span><span class="ns">Health</span>
       </button>
       <button class="nav-item"         id="navReports" data-view="reports">
-        <i class="fa-solid fa-file-medical"></i><span>Lab Reports</span>
+        <i class="fa-solid fa-file-medical"></i><span class="nl">Lab Reports</span><span class="ns">Labs</span>
       </button>
       <!-- BUG-UI-FIX: Feedback moved from floating FAB to sidebar so it's reachable on both mobile and desktop -->
       <button class="nav-item" id="navFeedbackBtn" onclick="openFeedback()">
@@ -234,6 +243,12 @@
         <i class="fa-solid fa-ellipsis-vertical user-more-icon"></i>
 
         <div id="userDropdown" class="user-dropdown" aria-hidden="true">
+          <button class="dd-item" id="notifSettingsBtn" onclick="document.getElementById('userDropdown').setAttribute('aria-hidden','true');openNotifSettings();">
+            <i class="fa-regular fa-bell"></i><span>Notification settings</span>
+          </button>
+          <button class="dd-item dd-mobile-only" onclick="document.getElementById('userDropdown').setAttribute('aria-hidden','true');openFeedback();">
+            <i class="fa-regular fa-comment-dots"></i><span>Share feedback</span>
+          </button>
           <button class="dd-item" id="themeToggleBtn">
             <i class="fa-solid fa-moon" id="themeIcon"></i>
             <span id="themeLabel">Light Mode</span>
@@ -324,6 +339,12 @@
               </div>
               <div id="homeDrugLabel" style="font-size:.68rem;color:var(--text-3);margin-top:4px;text-align:left;line-height:1.5;"></div>
             </div>
+          </div>
+
+          <!-- Since you were last here (filled by renderSince; hidden on first visit / same-day refresh) -->
+          <div id="homeSinceCard" class="home-since" style="display:none;" aria-live="polite">
+            <div class="home-since-title" id="homeSinceTitle"></div>
+            <ul class="home-since-list" id="homeSinceList"></ul>
           </div>
 
           <!-- PHI Daily Observation (speaks first) -->
@@ -1789,7 +1810,7 @@ function handleMealPhoto(input) {
       <div class="sms-modal">
         <div class="sms-modal-title">📱 Enable PHI Alerts</div>
         <div class="sms-modal-sub">
-          PHI will text you once a day — only when it spots something worth your attention.
+          PHI will text you at most once a day, at a time you choose — only when it spots something worth your attention.
           Cliff alerts, hunger peaks, your weekly brief. Reply YES or NO right from your messages.
         </div>
         <label class="sms-modal-label" for="smsPhoneInput">Your mobile number</label>
@@ -1870,7 +1891,7 @@ function handleMealPhoto(input) {
       const r = await fetch(API_ROOT + '/api/sms/opt-in', {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: _smsSentTo, code: code })
+        body: JSON.stringify({ phone_number: _smsSentTo, code: code, timezone: browserTz() })
       });
       const d = await r.json().catch(function() { return {}; });
       if (!r.ok) throw new Error(d.error || 'Verification failed');
@@ -1882,6 +1903,153 @@ function handleMealPhoto(input) {
       btn.disabled = false;
       btn.innerHTML = '<i class="fa-solid fa-check" style="margin-right:5px;"></i>Verify &amp; turn on';
       fail(e.message);
+    }
+  };
+
+
+  // ── Time zone / authed API helpers ────────────────────────────────────────
+  function browserTz() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+  }
+  async function phiApi(path, opts) {
+    const sb = window._sb;
+    if (!sb) throw new Error('Not signed in');
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) throw new Error('Not signed in');
+    opts = opts || {};
+    const r = await fetch('https://api.curabook.com' + path, {
+      method: opts.method || 'GET',
+      headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    const d = await r.json().catch(function() { return {}; });
+    if (!r.ok) throw new Error(d.error || 'Request failed');
+    return d;
+  }
+
+  // ── Smart landing: "since you were last here" ─────────────────────────────
+  function renderSince(v) {
+    const card = $('homeSinceCard');
+    if (!card) return;
+    if (!v || !v.returning || (v.hours_away < 6 && !v.from_sms)) { card.style.display = 'none'; return; }
+
+    const d = v.days_away || 0;
+    const when = v.hours_away < 24 ? 'earlier today' : (d === 1 ? 'yesterday' : d + ' days ago');
+    const title = d >= 7 ? 'Welcome back — here is the short version'
+                : v.from_sms ? 'You opened this from your text'
+                : 'Since you were last here (' + when + ')';
+    const rows = [];
+
+    if (v.days_since != null) {
+      rows.push('Day <b>' + v.days_since + '</b> since your last dose');
+    }
+    if (v.drug_then != null && v.drug_now != null && Math.abs(v.drug_then - v.drug_now) >= 1) {
+      rows.push('Drug level <b>' + Math.round(v.drug_then) + '% → ' + Math.round(v.drug_now) + '%</b>');
+    }
+    if (v.logs_since > 0) {
+      rows.push('You logged <b>' + v.logs_since + '</b> ' + (v.logs_since === 1 ? 'entry' : 'entries') + ' since then');
+    } else if (d >= 2) {
+      rows.push('No new logs since — a 10-second protein log keeps your shield accurate');
+    }
+    if (!rows.length) { card.style.display = 'none'; return; }
+
+    $('homeSinceTitle').textContent = title;
+    $('homeSinceList').innerHTML = rows.map(function(t) { return '<li>' + t + '</li>'; }).join('');
+    card.style.display = 'block';
+  }
+
+  // Called once per app open: records the visit (and which text brought them) → card
+  async function loadSinceCard() {
+    try {
+      let code = '';
+      try {
+        const u = new URL(window.location.href);
+        code = u.searchParams.get('s') || '';
+        if (code) { u.searchParams.delete('s'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }
+      } catch (e) {}
+      if (window.__phiVisitDone) return;
+      window.__phiVisitDone = true;
+      renderSince(await phiApi('/api/visit', { method: 'POST', body: { code: code } }));
+    } catch (e) { /* non-fatal — home still works without it */ }
+  }
+  window.addEventListener('phi:authed', loadSinceCard);
+
+  // ── Notification settings (when / what to text) ───────────────────────────
+  function fmtHour(h) { return (h % 12 === 0 ? 12 : h % 12) + ':00 ' + (h < 12 ? 'AM' : 'PM'); }
+  const NP_TYPES = [
+    ['cliff',   'Cliff-window alerts',   'Heads-up during your highest-risk days'],
+    ['protein', 'Protein reminders',     'When nothing has been logged for 2 days'],
+    ['labs',    'Lab flags',             'When a recent result needs a look (no values in texts)'],
+    ['weekly',  'Sunday check-in',       'One short weekly nudge']
+  ];
+
+  window.closeNotifSettings = function() { const m = $('notifModal'); if (m) m.remove(); };
+
+  window.openNotifSettings = async function() {
+    if ($('notifModal')) return;
+    const modal = document.createElement('div');
+    modal.className = 'sms-modal-backdrop';
+    modal.id = 'notifModal';
+    modal.innerHTML = '<div class="sms-modal np-modal"><div class="sms-modal-title">🔔 Notification settings</div>' +
+      '<div class="sms-modal-sub" id="npBody">Loading…</div></div>';
+    modal.addEventListener('click', function(e) { if (e.target === modal) closeNotifSettings(); });
+    document.body.appendChild(modal);
+
+    let p;
+    try { p = await phiApi('/api/sms/preferences'); }
+    catch (e) { $('npBody').textContent = 'Could not load your settings. Please try again.'; return; }
+
+    const box = $('npBody');
+    if (!p.has_phone || !p.verified) {
+      box.innerHTML = 'Add and verify your mobile number to get text alerts at the time you choose.' +
+        '<div class="sms-modal-actions"><button class="sms-modal-cancel" onclick="closeNotifSettings()">Close</button>' +
+        '<button class="sms-modal-confirm" onclick="closeNotifSettings();openSmsOptInModal();">Add my number</button></div>';
+      return;
+    }
+
+    // Time zone list (falls back to a short list on older browsers)
+    let zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) {}
+    if (!zones.length) zones = ['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Berlin','Asia/Kolkata','Asia/Dubai','Asia/Singapore','Australia/Sydney'];
+    const tz = p.timezone || browserTz() || zones[0];
+    if (zones.indexOf(tz) < 0) zones.unshift(tz);
+
+    const hours = []; for (let h = 6; h <= 22; h++) hours.push(h);
+    const sel = 'class="sms-modal-input" style="width:auto;max-width:58%;padding:8px 10px;font-size:.85rem;"';
+
+    box.innerHTML =
+      '<div class="np-row"><div><b>Text alerts</b><div class="np-sub">Sent to ' + (p.phone || 'your number') + '</div></div>' +
+        '<input type="checkbox" id="npEnabled" ' + (p.enabled ? 'checked' : '') + ' style="width:20px;height:20px;accent-color:var(--signal);"></div>' +
+      '<div class="np-row"><div><b>Best time for me</b><div class="np-sub">At most one text a day, around this time</div></div>' +
+        '<select id="npHour" ' + sel + '>' + hours.map(function(h) { return '<option value="' + h + '"' + (h === p.hour ? ' selected' : '') + '>' + fmtHour(h) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="np-row"><div><b>My time zone</b></div>' +
+        '<select id="npTz" ' + sel + '>' + zones.map(function(z) { return '<option' + (z === tz ? ' selected' : '') + '>' + z + '</option>'; }).join('') + '</select></div>' +
+      '<div style="font-size:.72rem;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.08em;margin:14px 0 2px;">Text me about</div>' +
+      NP_TYPES.map(function(t) {
+        return '<div class="np-row"><div>' + t[1] + '<div class="np-sub">' + t[2] + '</div></div>' +
+          '<input type="checkbox" class="npType" value="' + t[0] + '" ' + (p.types.indexOf(t[0]) >= 0 ? 'checked' : '') +
+          ' style="width:20px;height:20px;accent-color:var(--signal);"></div>';
+      }).join('') +
+      '<div class="sms-modal-actions"><button class="sms-modal-cancel" onclick="closeNotifSettings()">Cancel</button>' +
+        '<button class="sms-modal-confirm" id="npSave" onclick="saveNotifSettings()">Save</button></div>' +
+      '<div class="sms-modal-note">Reply STOP to any text to opt out. <a href="#" onclick="closeNotifSettings();openSmsOptInModal();return false;" style="color:var(--signal);">Change number</a></div>';
+  };
+
+  window.saveNotifSettings = async function() {
+    const btn = $('npSave'); if (!btn) return;
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await phiApi('/api/sms/preferences', { method: 'POST', body: {
+        enabled:  $('npEnabled').checked,
+        hour:     parseInt($('npHour').value, 10),
+        timezone: $('npTz').value,
+        types:    Array.prototype.map.call(document.querySelectorAll('.npType:checked'), function(c) { return c.value; })
+      }});
+      closeNotifSettings();
+      if (typeof toast === 'function') toast('Notification settings saved', 'ok');
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'Save';
+      if (typeof toast === 'function') toast(e.message, 'err');
     }
   };
 

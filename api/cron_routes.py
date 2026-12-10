@@ -134,10 +134,11 @@ def run_sms_alerts():
     """
     Send proactive SMS alerts to all opted-in users.
 
-    Checks each user's cliff risk, protein gap, and lab anomalies.
-    Sends at most one SMS per user per day — highest priority signal wins.
+    Checks each user's cliff risk, protein gap, and lab anomalies, but only for
+    users whose chosen send time (their own time zone) is NOW. Sends at most one
+    SMS per user per local day — highest priority signal wins.
 
-    Schedule: daily at 8:00 AM ET (adjust in Render/scheduler config).
+    Schedule: HOURLY — cron expression "0 * * * *" (every hour, on the hour).
 
     Trigger:
       GET/POST /api/cron/sms-alerts

@@ -179,7 +179,12 @@ async function boot() {
       if (!hash || !hash.includes("access_token")) {
         if (!IS_LOCAL) {
           setTimeout(() => {
-            if (!_user) window.location.replace("/login");
+            if (!_user) {
+              // Keep the SMS link tag (?s=) through login so the right context loads after sign-in
+              const back = window.location.pathname + window.location.search;
+              window.location.replace(window.location.search.includes("s=")
+                ? "/login?redirect=" + encodeURIComponent(back) : "/login");
+            }
           }, 3000);
         }
       }

@@ -8,7 +8,17 @@
 ALTER TABLE user_profiles
   ADD COLUMN IF NOT EXISTS phone_number  text,
   ADD COLUMN IF NOT EXISTS sms_opt_in    boolean DEFAULT false,
-  ADD COLUMN IF NOT EXISTS sms_opt_in_at timestamptz;
+  ADD COLUMN IF NOT EXISTS sms_opt_in_at timestamptz,
+  -- verification (a number is only saved after a correct text code)
+  ADD COLUMN IF NOT EXISTS phone_verified    boolean DEFAULT false,
+  ADD COLUMN IF NOT EXISTS phone_verified_at timestamptz,
+  -- notification preferences (when / what to text)
+  ADD COLUMN IF NOT EXISTS sms_pref_hour     smallint DEFAULT 8,
+  ADD COLUMN IF NOT EXISTS sms_timezone      text,
+  ADD COLUMN IF NOT EXISTS sms_types         jsonb,
+  -- smart landing: visit tracking
+  ADD COLUMN IF NOT EXISTS last_seen_at      timestamptz,
+  ADD COLUMN IF NOT EXISTS prev_seen_at      timestamptz;
 
 -- Index for inbound webhook lookup (phone → user)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_profiles_phone
@@ -34,6 +44,13 @@ CREATE INDEX IF NOT EXISTS idx_sms_log_user_type
 
 CREATE INDEX IF NOT EXISTS idx_sms_log_direction
   ON sms_log (direction, sent_at DESC);
+
+-- Tagged links in texts: which message brought the user back, and when
+ALTER TABLE sms_log
+  ADD COLUMN IF NOT EXISTS short_code  text,
+  ADD COLUMN IF NOT EXISTS clicked_at  timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_log_short_code
+  ON sms_log (short_code) WHERE short_code IS NOT NULL;
 
 -- ── 3. RLS for sms_log ────────────────────────────────────────────────────────
 ALTER TABLE sms_log ENABLE ROW LEVEL SECURITY;

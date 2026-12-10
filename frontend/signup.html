@@ -811,7 +811,7 @@ async function handlePhonePanel() {
         const res  = await fetch(`${API_BASE}/api/sms/opt-in`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _accessToken },
-            body: JSON.stringify({ phone_number: _phoneToVerify, code }),
+            body: JSON.stringify({ phone_number: _phoneToVerify, code, timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || '') }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) throw new Error(data.error || 'Verification failed. Please try again.');
@@ -1312,6 +1312,7 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
                         sms_opt_in_at: new Date().toISOString(),
                         phone_verified:    true,
                         phone_verified_at: new Date().toISOString(),
+                        sms_timezone:      (Intl.DateTimeFormat().resolvedOptions().timeZone || null),
                     }, { onConflict: 'user_id' });
                 } catch(e) { /* non-fatal */ }
             }
