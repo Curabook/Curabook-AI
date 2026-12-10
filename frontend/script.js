@@ -391,10 +391,17 @@ function _startPlanPoll() {
   }, 60000); // poll every 60 seconds
 }
 
+// Free plan = 3 lab uploads for life. Paid plans = unlimited. The server enforces the same rule.
+function _canUpload() {
+  const isPro = _userPlan === "pro" || _userPlan === "annual" || _userPlan === "monthly" || _userPlan === "trial";
+  if (isPro) return true;
+  const rem = typeof _reportsRemaining === "number" ? _reportsRemaining : 3;
+  return rem > 0;
+}
+
 // ── Upload click gate ──────────────────────────────────────────────────────
 function handleUploadClick() {
-  const isPro = _userPlan === "pro" || _userPlan === "annual" || _userPlan === "monthly" || _userPlan === "trial";
-  if (!isPro) {
+  if (!_canUpload()) {
     showUpgradeModal("upload");
     return;
   }
@@ -463,7 +470,7 @@ function showUpgradeModal(reason = "manual") {
           font-size:.8rem;color:var(--amber);
           display:flex;align-items:center;gap:8px;">
           <i class="fa-solid fa-triangle-exclamation" style="flex-shrink:0;"></i>
-          <span><strong>Shield plan required</strong> — Start your 14-day free trial to unlock lab uploads and cliff detection.</span>
+          <span><strong>You've used your 3 free lab reports</strong> — Start your 14-day free trial for unlimited uploads and cliff detection.</span>
         </div>` : ""}
 
       <div style="
@@ -1268,7 +1275,7 @@ async function sendMessage(text) {
 
       // ── Lab report / document: use /analyze pipeline ─────────────────
       // (Meal photos are handled by _queueMealUpload which sets _docCtx directly)
-      if (!isPro) {
+      if (!isPro && !isMealPhoto && !_canUpload()) {
         _isSending = false;
         setSendingState(false);
         showUpgradeModal("upload");
@@ -1426,7 +1433,8 @@ async function _postChatActions(reply, userText, responseData) {
   if (responseData?.plan) {
     _userPlan = responseData.plan;
     if (responseData.reports_remaining !== undefined) {
-      // trial model — ignore per-report counter from backend
+      _reportsRemaining = responseData.reports_remaining;
+      window._reportsRemaining = _reportsRemaining;
     }
     _renderPlanBadge();
   }
