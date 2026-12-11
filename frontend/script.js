@@ -138,6 +138,14 @@ function wakeUpServer() {
 // ══════════════════════════════════════════════════════════════════════════════
 // BOOT — FIX-1: ALWAYS re-initialize on every page load
 // ══════════════════════════════════════════════════════════════════════════════
+// The user's calendar day, in THEIR time zone (toISOString() is UTC, which rolls the day over at 7-8pm for US users)
+function localISODate(d) {
+  d = d || new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function userTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
+window.localISODate = localISODate; window.userTz = userTz;
+
 async function boot() {
   wakeUpServer();
 
@@ -914,7 +922,7 @@ async function saveTaperPlan() {
     taper_type:      document.getElementById('taperType')?.value || 'stretch',
     current_dose:    parseFloat(document.getElementById('taperDose')?.value) || null,
     frequency_days:  parseInt(document.getElementById('taperFreq')?.value) || 7,
-    last_dose_date:  document.getElementById('taperLastDose')?.value || new Date().toISOString().slice(0,10),
+    last_dose_date:  document.getElementById('taperLastDose')?.value || localISODate(),
     target_weeks:    parseInt(document.getElementById('taperWeeks')?.value) || 9,
   };
   try {
@@ -1181,7 +1189,7 @@ async function renameConversation(id, title) {
 // ── Behavioral data parsing ────────────────────────────────────────────────
 function _parseUserBehavioralData(text) {
   const metrics = {};
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localISODate();
   const reportingKeywords = ["i ate", "i had", "i slept", "i walked", "i did", "today", "this morning", "last night", "logged", "tracked"];
   const lowerText = text.toLowerCase();
   const isReporting = reportingKeywords.some(kw => lowerText.includes(kw));
@@ -1266,7 +1274,7 @@ async function sendMessage(text) {
       if (parsedMetrics.protein && el("inputProtein")) el("inputProtein").value = p;
       if (parsedMetrics.steps && el("inputSteps")) el("inputSteps").value = s;
       if (parsedMetrics.sleep && el("inputSleep")) el("inputSleep").value = sl;
-      renderShield(p, s, sl, new Date().toISOString().slice(0, 10));
+      renderShield(p, s, sl, localISODate());
     }
 
     if (_uploads.length) {
@@ -1310,6 +1318,7 @@ async function sendMessage(text) {
     // Build payload BEFORE clearing _docCtx
     const _wasMealPhoto = _docCtx?.isMealPhoto === true;
     const payload = {
+      tz: userTz(),
       conversation_id: _convId,
       message:         text,
       has_documents:   _docCtx?.hasDoc || false,
@@ -1578,7 +1587,7 @@ const scrollBottom = () => { const d = el("chatDisplay"); if (d) d.scrollTop = d
 async function autoLoadShield() {
   const h = await headers();
   if (!h) { renderShield(0, 0, 0, null); return; }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localISODate();
 
   try {
     const ctrl = new AbortController();
@@ -1653,7 +1662,7 @@ async function autoLoadShield() {
 async function refreshShieldFromBehavioral() {
   const h = await headers(); if (!h) return;
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localISODate();
     const { ok, data } = await apiJson(`/api/behavioral-logs?days=1`, { headers: h });
     if (!ok || !Array.isArray(data)) return;
     const tl = data.filter(l => l.date === today);
@@ -1702,7 +1711,7 @@ async function updateShield() {
   const sl = parseFloat(el("inputSleep")?.value) || 0;
   const gw = parseFloat(el("inputGoalWt")?.value);
   if (gw && gw !== _goalWt) { _goalWt = gw; localStorage.setItem("phi_goal_wt", String(gw)); calcProteinDisplay(gw, false); }
-  renderShield(p, s, sl, new Date().toISOString().slice(0, 10));
+  renderShield(p, s, sl, localISODate());
   if (_user) await logShieldData(p, s, sl);
 }
 
@@ -1796,7 +1805,7 @@ async function logProteinFromChat(grams, mode) {
 
 async function logShieldData(p, s, sl) {
   const h = await headers(); if (!h) return;
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localISODate();
   const logs = [];
   if (p > 0) logs.push({ date, metric_name: "protein", value: p, unit: "g" });
   if (s > 0) logs.push({ date, metric_name: "steps", value: s, unit: "steps" });
@@ -1933,7 +1942,7 @@ async function logNoiseLevel() {
       method: "POST", 
       headers: h, 
       body: JSON.stringify({ 
-        date: new Date().toISOString().slice(0, 10), 
+        date: localISODate(), 
         metric_name: "food_noise", 
         value: val, 
         unit: "1-10" 

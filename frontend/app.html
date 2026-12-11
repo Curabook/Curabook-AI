@@ -1065,7 +1065,7 @@ function handleMealPhoto(input) {
       const h = typeof headers === 'function' ? await headers() : null;
       if (!h) return;
 
-      const res = await fetch(apiBase + '/api/phi/greeting', { headers: h });
+      const res = await fetch(apiBase + '/api/phi/greeting?tz=' + encodeURIComponent(window.userTz ? window.userTz() : ''), { headers: h });
       if (!res.ok) return;
       const data = await res.json();
 
@@ -1545,7 +1545,7 @@ function handleMealPhoto(input) {
       // PHI greeting → observation card
       const obsEl = $('homeObsText');
       try {
-        const gr = await fetch(API + '/api/phi/greeting', { headers });
+        const gr = await fetch(API + '/api/phi/greeting?tz=' + encodeURIComponent(window.userTz ? window.userTz() : ''), { headers });
         if (gr.ok) {
           const gd = await gr.json();
           const greeting = gd.greeting || gd.message || '';
@@ -1900,8 +1900,10 @@ function handleMealPhoto(input) {
           </button>
         </div>
         <div class="sms-modal-note">
-          Standard messaging rates apply. Reply STOP anytime to unsubscribe.
-          Max 1 message per day.
+          By turning on alerts, you agree to receive automated health alerts and reminders from Curabook PHI by text (up to 1 per day).
+          Consent is not a condition of purchase. Message and data rates may apply. Reply STOP to opt out, HELP for help.
+          <a href="/terms#sms" target="_blank" style="color:var(--signal);">SMS Terms</a> &middot;
+          <a href="/privacy#sms" target="_blank" style="color:var(--signal);">Privacy</a>
         </div>
       </div>
     `;

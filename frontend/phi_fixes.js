@@ -179,7 +179,7 @@ async function processWatchScreenshot(file) {
     if (!h) { if (typeof toast === 'function') toast('Please sign in first.', 'err'); return; }
 
     const authHeader = { 'Authorization': h['Authorization'] };
-    const today = new Date().toISOString().slice(0, 10);
+    const today = (typeof localISODate === 'function') ? localISODate() : new Date().toISOString().slice(0, 10);
 
     // ── Step 1: Send image to /analyze to extract text ───────────────────────
     // /analyze runs GPT-4o Vision + OCR and returns { document_text, summary, markers }
@@ -214,7 +214,7 @@ ${rawText.slice(0, 2000)}`;
     const chatRes = await fetch(_API + '/chat', {
       method: 'POST',
       headers: h,
-      body: JSON.stringify({ conversation_id: convId, message: extractPrompt, document_text: '', has_documents: false })
+      body: JSON.stringify({ conversation_id: convId, message: extractPrompt, document_text: '', has_documents: false, tz: (window.userTz ? window.userTz() : '') })
     });
 
     let metrics = {};
