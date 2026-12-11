@@ -963,7 +963,8 @@ def paypal_webhook():
     Handles PayPal subscription lifecycle events.
     Register this URL in PayPal dashboard for these events:
       BILLING.SUBSCRIPTION.ACTIVATED
-      BILLING.SUBSCRIPTION.RENEWED
+      BILLING.SUBSCRIPTION.RENEWED / RE-ACTIVATED
+      BILLING.SUBSCRIPTION.SUSPENDED   (treated like cancelled)
       BILLING.SUBSCRIPTION.CANCELLED
       BILLING.SUBSCRIPTION.EXPIRED
       BILLING.SUBSCRIPTION.PAYMENT.FAILED
@@ -985,7 +986,7 @@ def paypal_webhook():
 
         from app import supabase
 
-        if event_type in ("BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.RENEWED"):
+        if event_type in ("BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED", "BILLING.SUBSCRIPTION.RENEWED"):
             subscription_id = resource.get("id", "")
             custom_id       = resource.get("custom_id", "")
 
@@ -1002,7 +1003,7 @@ def paypal_webhook():
                 _log_payment_event(supabase, user_id, "SUBSCRIPTION_ACTIVATED",
                                    f"plan:{plan} sub:{subscription_id} event:{event_type}")
 
-        elif event_type in ("BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED"):
+        elif event_type in ("BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED", "BILLING.SUBSCRIPTION.SUSPENDED"):
             subscription_id = resource.get("id", "")
             user_id         = _user_id_from_subscription(supabase, subscription_id)
             if user_id:
@@ -1025,6 +1026,16 @@ def paypal_webhook():
                 if user_id:
                     _log_payment_event(supabase, user_id, "SALE_COMPLETED",
                                        f"sale:{resource.get('id','')} sub:{billing_agreement_id}")
+                    # Every successful charge (first payment and each renewal) extends access.
+                    # PayPal has no separate "renewed" event, so this is what keeps paying users on Shield.
+                    try:
+                        prof = (supabase.table("user_profiles").select("plan")
+                                .eq("user_id", user_id).limit(1).execute())
+                        cur_plan = (prof.data or [{}])[0].get("plan")
+                        if cur_plan in _PRO_PLANS:
+                            _activate_pro(supabase, user_id, cur_plan, subscription_id=billing_agreement_id)
+                    except Exception as e:
+                        logger.error(f"[PAY] renewal extend failed: {e}")
 
     except Exception as e:
         logger.error(f"[PAY] Webhook processing error: {e}")
