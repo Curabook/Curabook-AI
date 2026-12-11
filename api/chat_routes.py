@@ -200,7 +200,7 @@ def phi_greeting():
         # ── Behavioral logs today — latest value per metric (columns: metric_name/value/date) ─
         todays_log = {}
         try:
-            shield_today = _fetch_shield_data_now(supabase, user.id)
+            shield_today = _fetch_shield_data_now(supabase, user.id, request.args.get("tz"))
             todays_log = {
                 "protein_g":   (shield_today.get("protein")    or {}).get("value", 0),
                 "sleep_hours": (shield_today.get("sleep")      or {}).get("value", 0),
@@ -779,13 +779,25 @@ def _fetch_markers_now(supabase, user_id: str) -> dict:
 # FIX-SHIELD-1: TODAY'S METABOLIC SHIELD DATA FETCH
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _fetch_shield_data_now(supabase, user_id: str) -> dict:
+def _user_today(tz_name=None):
+    """Today's date in the USER's time zone (IANA name sent by the browser); UTC if unknown/invalid.
+    The Shield day must roll over at the user's midnight, not at UTC midnight (7-8pm for US users)."""
+    try:
+        if tz_name:
+            from zoneinfo import ZoneInfo
+            return datetime.now(ZoneInfo(str(tz_name)[:64])).date()
+    except Exception:
+        pass
+    return datetime.now(timezone.utc).date()
+
+
+def _fetch_shield_data_now(supabase, user_id: str, tz=None) -> dict:
     """
     Fetch today's Metabolic Shield behavioral logs.
     Returns dict keyed by metric_name with value, unit.
     Empty dict if behavioral_logs table doesn't exist or nothing logged today.
     """
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = _user_today(tz).isoformat()
     shield = {}
     try:
         res = (supabase.table("behavioral_logs")
@@ -2638,7 +2650,7 @@ def chat():
     memories = _fetch_memories_now(supabase, user.id)
 
     # Shield data (today's behavioral logs) — ALWAYS fetched
-    shield = _fetch_shield_data_now(supabase, user.id)
+    shield = _fetch_shield_data_now(supabase, user.id, data.get("tz"))
 
     # Markers — only when full context needed (saves DB round-trip for simple Q&A)
     markers = {}
