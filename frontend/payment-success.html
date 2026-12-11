@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Activating your plan · Curabook</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+  :root{--bg:#0a0b0e;--card:#111318;--text:#f0f2f5;--mute:#9aa3b0;--sig:#00d4c8;--bad:#f87171;--bd:rgba(255,255,255,.13)}
+  @media (prefers-color-scheme: light){:root{--bg:#f5f7fa;--card:#fff;--text:#0f172a;--mute:#5b6676;--sig:#00a89e;--bd:rgba(0,0,0,.12)}}
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:20px;padding:34px 26px;max-width:400px;width:100%;text-align:center}
+  .ic{width:56px;height:56px;border-radius:50%;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:26px;background:rgba(0,212,200,.12);color:var(--sig)}
+  .spin{width:30px;height:30px;border:3px solid var(--bd);border-top-color:var(--sig);border-radius:50%;animation:s .8s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  h1{font-size:1.25rem;margin:0 0 8px}p{color:var(--mute);font-size:.92rem;line-height:1.6;margin:0 0 6px}
+  a.btn,button.btn{display:inline-block;margin-top:18px;padding:13px 26px;border-radius:12px;background:var(--sig);color:#0a0b0e;font-weight:700;text-decoration:none;border:none;font-size:.95rem;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="ic"><div class="spin"></div></div>
+  <h1>Confirming your payment…</h1>
+  <p>This takes a few seconds. Please don't close this page.</p>
+</div>
+<script>
+"use strict";
+const API = location.hostname === "localhost" ? "http://localhost:5000" : "https://api.curabook.com";
+const sb = supabase.createClient("https://pbeaawlxdcrdbvlmpqhc.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBiZWFhd2x4ZGNyZGJ2bG1wcWhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwMDk0MzksImV4cCI6MjA5MTU4NTQzOX0.6bUpYrDbe0mQjjBHX8Qscj-5R8i4-SqAtW_Z1UFzJ10", {
+  auth: { persistSession: true, autoRefreshToken: true, storage: window.localStorage }
+});
+const q = new URLSearchParams(location.search);
+const subId = q.get("subscription_id") || "";
+const plan  = q.get("plan") || "monthly";
+const card  = document.getElementById("card");
+
+function show(icon, title, msg, btn) {
+  card.innerHTML = '<div class="ic">' + icon + '</div><h1>' + title + '</h1><p>' + msg + '</p>' + (btn || "");
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function token() {
+  for (let i = 0; i < 10; i++) {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) return session.access_token;
+    await sleep(500);
+  }
+  return null;
+}
+
+async function run() {
+  const t = await token();
+  if (!t) {
+    show("!", "Please sign in", "Your payment went through. Sign in and your plan will activate.",
+         '<a class="btn" href="/login?redirect=/payment/success' + encodeURIComponent(location.search) + '">Sign in</a>');
+    return;
+  }
+  const h = { "Authorization": "Bearer " + t, "Content-Type": "application/json" };
+
+  // 1) ask the server to verify the subscription with PayPal and activate the plan
+  if (subId) {
+    for (let i = 0; i < 4; i++) {
+      try {
+        const r = await fetch(API + "/api/payment/paypal/capture", { method: "POST", headers: h, body: JSON.stringify({ subscription_id: subId, plan }) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.success) return done(d.plan);
+        if (r.status === 403) break;           // not this user's subscription — don't retry
+      } catch (e) {}
+      await sleep(2000);                        // PayPal can take a moment to mark it active
+    }
+  }
+
+  // 2) fall back to waiting for PayPal's webhook to upgrade the account
+  for (let i = 0; i < 10; i++) {
+    try {
+      const r = await fetch(API + "/api/payment/status", { headers: h });
+      const d = await r.json();
+      if (d.is_pro) return done(d.plan);
+    } catch (e) {}
+    await sleep(2000);
+  }
+  show("⏳", "Payment received", "Your plan is still activating. It usually finishes within a minute. If you don't see Shield in the app shortly, email support@curabook.com and we'll sort it out right away.",
+       '<a class="btn" href="/app">Open Curabook</a>');
+}
+
+function done(p) {
+  const label = p === "annual" ? "Shield Annual" : "Shield";
+  show("✓", "Welcome to " + label, "Your plan is active. Unlimited lab uploads, full cliff detection and health memory are now on.",
+       '<a class="btn" href="/app?upgraded=1">Go to my dashboard</a>');
+  setTimeout(() => { location.href = "/app?upgraded=1"; }, 3500);
+}
+run();
+</script>
+</body>
+</html>

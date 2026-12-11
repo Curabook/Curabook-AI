@@ -791,6 +791,12 @@ def capture_paypal_subscription():
             logger.warning(f"[PAY] custom_id mismatch for {user.id[:8]}")
             return jsonify({"error": "Subscription does not belong to this account"}), 403
 
+        # The plan comes from the subscription we created (custom_id = "<user>|<plan>"), never from the URL
+        if custom_id and "|" in custom_id:
+            real_plan = custom_id.split("|", 1)[1]
+            if real_plan in PLAN_PRICING:
+                plan = real_plan
+
         _activate_pro(supabase, user.id, plan, subscription_id=subscription_id)
         _log_payment_event(supabase, user.id, "SUBSCRIPTION_ACTIVATED",
                            f"plan:{plan} sub:{subscription_id}")
