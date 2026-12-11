@@ -315,8 +315,8 @@ def payment_config_fallback():
         "paypal_client_id":  client_id,
         "paypal_env":        os.getenv("PAYPAL_ENV", "sandbox"),
         "plans": {
-            "monthly":  {"amount": 49,  "currency": "USD", "label": "Shield — $49/mo",                   "interval": "monthly"},
-            "annual":   {"amount": 468, "currency": "USD", "label": "Shield — $39/mo (billed annually)", "interval": "annual"},
+            "monthly":  {"amount": 24.99, "currency": "USD", "label": "Shield — $24.99/mo", "interval": "monthly"},
+            "annual":   {"amount": 249, "currency": "USD", "label": "Shield — $249/yr", "interval": "annual"},
             "clinical": {"amount": 99,  "currency": "USD", "label": "Shield Clinical — $99/mo",          "interval": "monthly"},
         },
         "trial_days": int(os.getenv("TRIAL_DAYS", "7")),
