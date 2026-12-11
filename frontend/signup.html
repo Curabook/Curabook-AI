@@ -555,16 +555,27 @@
 
                 <p id="planStatusMsg" class="status-msg"></p>
 
+                <div id="codeBox" style="margin:0 0 14px">
+                    <a href="#" id="codeToggle" style="font-size:13px;color:var(--brand);text-decoration:none">Have a code from your dietitian or coach?</a>
+                    <div id="codeRow" style="display:none;margin-top:8px">
+                        <div style="display:flex;gap:8px">
+                            <input id="partnerCodeInput" type="text" placeholder="Enter code" autocomplete="off" autocapitalize="characters" maxlength="24" style="flex:1;min-width:0;text-transform:uppercase;letter-spacing:.06em">
+                            <button type="button" id="partnerCodeBtn" class="btn-back" style="padding:0 18px">Apply</button>
+                        </div>
+                        <div id="partnerCodeMsg" style="font-size:12px;margin-top:6px;min-height:16px;line-height:1.4"></div>
+                    </div>
+                </div>
+
                 <div class="plan-cards">
                     <div class="plan-card" id="planAnnual" onclick="selectPlan('annual')" style="border-color:var(--brand);background:rgba(0,188,213,.04);">
-                        <div class="plan-popular-badge">Best Value — 5 months free</div>
+                        <div class="plan-popular-badge">Best Value — 2 months free</div>
                         <div class="plan-card-info">
                             <div class="plan-card-name">Shield Annual</div>
-                            <div class="plan-card-desc">Save $120 vs monthly · Full access · HSA/FSA eligible</div>
+                            <div class="plan-card-desc" id="annDesc">Pay for 10 months, get 12 · Full access · HSA/FSA eligible</div>
                         </div>
                         <div>
-                            <div class="plan-price-num">$179</div>
-                            <div class="plan-price-period">/year · <s style="opacity:.4;font-weight:300">$299</s></div>
+                            <div class="plan-price-num" id="annPriceNum">$249</div>
+                            <div class="plan-price-period" id="annPricePeriod">/year · <s style="opacity:.4;font-weight:300">$299</s></div>
                         </div>
                     </div>
                     <div class="plan-card selected" id="planMonthly" onclick="selectPlan('monthly')">
@@ -573,8 +584,8 @@
                             <div class="plan-card-desc">Month-to-month · cancel anytime · same full access</div>
                         </div>
                         <div>
-                            <div class="plan-price-num">$24.99</div>
-                            <div class="plan-price-period">/month</div>
+                            <div class="plan-price-num" id="monPriceNum">$24.99</div>
+                            <div class="plan-price-period" id="monPricePeriod">/month</div>
                         </div>
                     </div>
 
@@ -851,6 +862,88 @@ function selectOption(btn, field) {
     if (field === 'concern')    document.getElementById('nextC').disabled = false;
 }
 
+// ── Partner (dietitian) code ─────────────────────────────────────────────────
+const PARTNER_KEY = 'phi_partner_code';
+function _cleanCode(v) { return String(v || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 20); }
+function _fmt(n) { return '$' + (Math.round(n * 100) % 100 === 0 ? Math.round(n) : n.toFixed(2)); }
+
+function _paintPartnerPrices(d) {
+    const set = (id, html) => { const e = document.getElementById(id); if (e) e.innerHTML = html; };
+    if (d && d.annual && d.annual.available) {
+        set('annPriceNum', _fmt(d.annual.first_payment));
+        set('annPricePeriod', 'first year · then $249/yr');
+        set('annDesc', '<b>Code applied: $' + d.annual.off + ' off</b> · Full access · HSA/FSA eligible');
+    }
+    if (d && d.monthly && d.monthly.available) {
+        set('monPriceNum', _fmt(d.monthly.first_payment));
+        set('monPricePeriod', 'first month · then $24.99/mo');
+    }
+}
+
+function _partnerMsg(text, ok) {
+    const m = document.getElementById('partnerCodeMsg');
+    if (!m) return;
+    m.textContent = text || '';
+    m.style.color = ok ? 'var(--brand)' : '#e11d48';
+}
+
+async function applyPartnerCode(raw, silent) {
+    const code = _cleanCode(raw);
+    if (!code) { if (!silent) _partnerMsg('Enter your code first.', false); return false; }
+    try {
+        const r = await fetch(API_BASE + '/api/partner/validate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!d.valid) {
+            if (!silent) _partnerMsg(d.error || "That code isn't valid.", false);
+            return false;
+        }
+        ob.code = d.code;
+        try { localStorage.setItem(PARTNER_KEY, d.code); } catch (e) {}
+        const inp = document.getElementById('partnerCodeInput'); if (inp) inp.value = d.code;
+        const row = document.getElementById('codeRow'); if (row) row.style.display = 'block';
+        const live = d.discounts && ((d.discounts.annual || {}).available || (d.discounts.monthly || {}).available);
+        _paintPartnerPrices(d.discounts);
+        _partnerMsg('✓ Code ' + d.code + (d.partner_name ? ' (' + d.partner_name + ')' : '') + ' applied' +
+            (live ? ' — discount on your first payment.' : '. Your discount will show at checkout.'), true);
+        return true;
+    } catch (e) {
+        if (!silent) _partnerMsg("Couldn't check the code. Please try again.", false);
+        return false;
+    }
+}
+
+// Link from a dietitian: curabook.com/signup?code=SARAH20  (also ?ref=)
+(function initPartnerCode() {
+    const q = new URLSearchParams(window.location.search);
+    const fromUrl = _cleanCode(q.get('code') || q.get('ref'));
+    let saved = ''; try { saved = localStorage.getItem(PARTNER_KEY) || ''; } catch (e) {}
+    const start = fromUrl || saved;
+    if (fromUrl) { try { localStorage.setItem(PARTNER_KEY, fromUrl); } catch (e) {} }
+    document.addEventListener('DOMContentLoaded', () => {
+        const tg = document.getElementById('codeToggle');
+        const btn = document.getElementById('partnerCodeBtn');
+        const inp = document.getElementById('partnerCodeInput');
+        if (tg) tg.onclick = (e) => { e.preventDefault(); document.getElementById('codeRow').style.display = 'block'; inp && inp.focus(); };
+        if (btn) btn.onclick = () => applyPartnerCode(inp.value, false);
+        if (inp) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyPartnerCode(inp.value, false); } });
+        if (start) applyPartnerCode(start, true);
+    });
+})();
+
+// Record the code against the new account (every plan, so free users who upgrade later are still credited)
+async function attachPartnerCode(token) {
+    const code = ob.code || (function () { try { return localStorage.getItem(PARTNER_KEY) || ''; } catch (e) { return ''; } })();
+    if (!code || !token) return;
+    try {
+        await fetch(API_BASE + '/api/partner/attach', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ code })
+        });
+    } catch (e) {}
+}
+
 function selectPlan(plan) {
     ob.plan = plan;
     document.querySelectorAll('.plan-card').forEach(c => c.classList.remove('selected'));
@@ -999,7 +1092,7 @@ async function startPayPalCheckout() {
         const res = await fetch(API_BASE + '/api/payment/paypal/create-subscription', {
             method:  'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
-            body:    JSON.stringify({ plan: ob.plan }),
+            body:    JSON.stringify({ plan: ob.plan, code: ob.code || undefined }),
         });
 
         if (!res.ok) {
@@ -1034,6 +1127,7 @@ async function finishOnboarding() {
         if (_userId && _accessToken) {
             await saveConsentToBackend(_accessToken);
             await saveOnboardingData();
+            await attachPartnerCode(_accessToken);
             localStorage.setItem('phi_onboarded_' + _userId, 'true');
         }
         if (ob.goalWeight)    localStorage.setItem('phi_goal_wt', String(ob.goalWeight));

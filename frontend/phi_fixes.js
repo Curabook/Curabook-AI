@@ -96,7 +96,7 @@ function _applyPlanToUI(plan, cache) {
   const isPro = plan && plan !== 'free';
   const planEl = document.getElementById('userPlan');
   if (planEl) {
-    const labels = { monthly:'Shield $24.99/mo ✦', annual:'Shield $179/yr ✦', pro:'Shield Pro ✦', free:'PHI Free' };
+    const labels = { monthly:'Shield $24.99/mo ✦', annual:'Shield $249/yr ✦', pro:'Shield Pro ✦', free:'PHI Free' };
     planEl.textContent = labels[plan] || 'PHI Free';
     planEl.style.color = isPro ? 'var(--signal,#00d4c8)' : 'var(--text-3,#566070)';
   }
@@ -130,10 +130,10 @@ window.showUpgradeModal = function(reason) {
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
         <button id="ppAnnualBtn" onclick="initiatePayPalCheckout('annual')" style="width:100%;padding:13px 16px;background:var(--signal,#00d4c8);color:#0a0b0e;border:none;border-radius:12px;font-size:.9rem;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 4px 20px rgba(0,212,200,.35);transition:all .15s;display:flex;align-items:center;justify-content:space-between;"><span>Shield Monthly</span><span style="font-family:monospace;font-size:1rem;">$24.99<span style="font-size:.72rem;font-weight:500;">/mo</span></span></button>
-        <button id="ppMonthlyBtn" onclick="initiatePayPalCheckout('monthly')" style="width:100%;padding:13px 16px;background:var(--surface-3,#23272f);color:var(--text,#f0f2f5);border:2px solid var(--border-2,rgba(255,255,255,.13));border-radius:12px;font-size:.9rem;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s;display:flex;align-items:center;justify-content:space-between;"><span style="display:flex;align-items:center;gap:8px;">Shield Annual<span style="font-size:.58rem;font-weight:700;background:rgba(0,0,0,.2);color:#0a0b0e;padding:2px 7px;border-radius:20px;letter-spacing:.04em;">BEST VALUE</span></span><span style="font-family:monospace;font-size:1rem;">$179<span style="font-size:.72rem;font-weight:500;color:var(--text-2);">/yr</span></span></button>
+        <button id="ppMonthlyBtn" onclick="initiatePayPalCheckout('monthly')" style="width:100%;padding:13px 16px;background:var(--surface-3,#23272f);color:var(--text,#f0f2f5);border:2px solid var(--border-2,rgba(255,255,255,.13));border-radius:12px;font-size:.9rem;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s;display:flex;align-items:center;justify-content:space-between;"><span style="display:flex;align-items:center;gap:8px;">Shield Annual<span style="font-size:.58rem;font-weight:700;background:rgba(0,0,0,.2);color:#0a0b0e;padding:2px 7px;border-radius:20px;letter-spacing:.04em;">BEST VALUE</span></span><span style="font-family:monospace;font-size:1rem;">$249<span style="font-size:.72rem;font-weight:500;color:var(--text-2);">/yr</span></span></button>
 
       </div>
-      <div style="font-size:.68rem;color:var(--text-3,#566070);text-align:center;line-height:1.6;margin-bottom:10px;padding:8px 10px;background:var(--surface-2,#1a1d24);border:1px solid var(--border,rgba(255,255,255,.07));border-radius:8px;">3 free lab reports · 15 free chats/day · HSA/FSA eligible · Save $120 on annual vs monthly</div>
+      <div style="font-size:.68rem;color:var(--text-3,#566070);text-align:center;line-height:1.6;margin-bottom:10px;padding:8px 10px;background:var(--surface-2,#1a1d24);border:1px solid var(--border,rgba(255,255,255,.07));border-radius:8px;">3 free lab reports · 15 free chats/day · HSA/FSA eligible · Annual = 2 months free</div>
       <div id="upgradeStatus" style="text-align:center;font-size:.78rem;color:var(--text-3,#566070);min-height:18px;margin-bottom:6px;"></div>
       <p style="font-size:.67rem;color:var(--text-3,#9ca3af);text-align:center;">🔒 Secure via PayPal · Cancel anytime</p>
     </div>

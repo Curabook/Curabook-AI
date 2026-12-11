@@ -116,7 +116,7 @@
 .home-resp-no:hover{background:var(--surface-2);border-color:var(--text-3);}
 
 /* Quick actions row */
-.home-actions{width:100%;max-width:360px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;}
+.home-actions{width:100%;max-width:400px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px;}
 .home-action-btn{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;cursor:pointer;transition:all .15s;text-decoration:none;color:inherit;}
 .home-action-btn:hover{border-color:var(--signal);background:var(--signal-dim);}
 .home-action-icon{font-size:1.2rem;color:var(--signal);}
@@ -382,6 +382,10 @@
               <span class="home-action-icon"><i class="fa-solid fa-file-medical"></i></span>
               <span class="home-action-label">Upload Labs</span>
             </button>
+            <button class="home-action-btn" data-wearable-sync>
+              <span class="home-action-icon"><i class="fa-solid fa-shoe-prints"></i></span>
+              <span class="home-action-label">Sync Watch</span>
+            </button>
           </div>
 
           <!-- SMS opt-in banner (shown when no phone on file) -->
@@ -590,7 +594,8 @@
       <input type="file" id="mealPhotoInput" accept="image/*" capture="environment" style="display:none" onchange="handleMealPhoto(this)">
 
       <button id="syncWearableBtn" class="cp-secondary-btn mt-8" style="width: 100%; justify-content: center; background: var(--surface-3); border: 1px dashed var(--signal);">
-        <i class="fa-solid fa-camera" style="color: var(--signal);"></i> Sync Watch Screenshot
+        <i class="fa-solid fa-heart-pulse" style="color: var(--signal);"></i> Sync from Watch
+        <span style="font-size:.68rem;color:var(--text-3);margin-left:2px;">· reads steps &amp; sleep from screenshots</span>
       </button>
 
     </section>
@@ -1140,7 +1145,7 @@ function handleMealPhoto(input) {
             <i class="fa-solid fa-gavel"></i> ${label}
           </a>
           <div style="font-size:.72rem;color:var(--text-3);margin-top:4px;">
-            $49 one-time · Your lab values will be pre-filled automatically
+            $79 one-time · Your lab values will be pre-filled automatically
           </div>
         </div>`;
       });
@@ -1487,8 +1492,10 @@ function handleMealPhoto(input) {
   }, 2000);
 })();
 </script>
-<script src="script.js?v=32"></script>
-<script src="phi_fixes.js?v=3"></script>
+<script src="script.js?v=33"></script>
+<script src="phi_fixes.js?v=4"></script>
+<script src="pricing.js?v=1"></script>
+<script src="wearable.js?v=1"></script>
 
 <!-- ── PROACTIVE HOME VIEW + SMS OPT-IN ──────────────────────────────────── -->
 <script>

@@ -332,7 +332,7 @@ def overview():
 
         mrr = (
             plan_counts.get("monthly", 0) * 24.99 +
-            plan_counts.get("annual", 0) * 14.92 +
+            plan_counts.get("annual", 0) * 20.75 +
             plan_counts.get("pro", 0) * 24.99
         )
 
@@ -991,7 +991,7 @@ def payments():
                 # had a subscription_end_date set at some point but is free now = churned
                 churned += 1
 
-        mrr_map  = {"monthly": 24.99, "annual": 14.92, "pro": 24.99}
+        mrr_map  = {"monthly": 24.99, "annual": 20.75, "pro": 24.99}
         total_mrr = sum(mrr_map.get(plan, 0) * count for plan, count in plan_counts.items())
 
         payment_logs = supabase.table("audit_logs").select("user_id,detail,action,created_at").eq("category", "PAYMENT").order("created_at", desc=True).limit(200).execute().data or []

@@ -1320,3 +1320,68 @@ def save_taper():
     except Exception as e:
         print(f"[TAPER] save error: {e}")
         return jsonify({"error": str(e)}), 500
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WEARABLE SCREENSHOT READER — one vision call, nothing saved until the user confirms
+# ══════════════════════════════════════════════════════════════════════════════
+
+_wearable_hits: dict = {}   # user_id -> [timestamps]  (cost guard: 20 reads / hour)
+
+
+@health_bp.route("/api/wearable/read", methods=["POST"])
+def wearable_read():
+    """
+    multipart/form-data: files (1-4 images), local_date (YYYY-MM-DD), local_hour (0-23)
+    Returns { success, source_app, metrics{...with existing/avg7}, insight{headline,lines,action} }.
+    """
+    import time as _t
+    from app import supabase
+    from services.auth import get_authenticated_user
+    from services.wearable_vision import read_screenshots, build_insight, MAX_IMAGES, MAX_BYTES
+
+    user = get_authenticated_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    now = _t.time()
+    hits = [t for t in _wearable_hits.get(user.id, []) if now - t < 3600]
+    if len(hits) >= 20:
+        return jsonify({"success": False, "error": "You've synced a lot in the last hour. Please try again shortly."}), 429
+    hits.append(now)
+    _wearable_hits[user.id] = hits
+
+    files = request.files.getlist("files") or request.files.getlist("file")
+    if not files:
+        return jsonify({"success": False, "error": "No screenshot received."}), 400
+
+    images = []
+    for f in files[:MAX_IMAGES]:
+        raw = f.read(MAX_BYTES + 1)
+        mime = (f.mimetype or "").lower()
+        if len(raw) > MAX_BYTES:
+            return jsonify({"success": False, "error": "That image is too large (8 MB max)."}), 413
+        if not mime.startswith("image/"):
+            return jsonify({"success": False, "error": "Please upload an image (screenshot)."}), 400
+        images.append((raw, mime))
+
+    local_date = str(request.form.get("local_date", ""))[:10]
+    try:
+        from datetime import date as _d
+        _d.fromisoformat(local_date)
+    except Exception:
+        local_date = datetime.now(timezone.utc).date().isoformat()
+    try:
+        local_hour = int(request.form.get("local_hour", ""))
+        if not 0 <= local_hour <= 23:
+            local_hour = None
+    except Exception:
+        local_hour = None
+
+    result = read_screenshots(images, local_date)
+    if not result.get("ok"):
+        return jsonify({"success": False, "error": result.get("error", "Could not read screenshot.")}), 200
+
+    metrics = result["metrics"]
+    insight = build_insight(supabase, user.id, metrics, local_date, local_hour)
+    return jsonify({"success": True, "source_app": result.get("source_app"),
+                    "metrics": metrics, "insight": insight})

@@ -391,10 +391,17 @@ function _startPlanPoll() {
   }, 60000); // poll every 60 seconds
 }
 
+// Free plan = 3 lab uploads for life. Paid plans = unlimited. The server enforces the same rule.
+function _canUpload() {
+  const isPro = _userPlan === "pro" || _userPlan === "annual" || _userPlan === "monthly" || _userPlan === "trial";
+  if (isPro) return true;
+  const rem = typeof _reportsRemaining === "number" ? _reportsRemaining : 3;
+  return rem > 0;
+}
+
 // ── Upload click gate ──────────────────────────────────────────────────────
 function handleUploadClick() {
-  const isPro = _userPlan === "pro" || _userPlan === "annual" || _userPlan === "monthly" || _userPlan === "trial";
-  if (!isPro) {
+  if (!_canUpload()) {
     showUpgradeModal("upload");
     return;
   }
@@ -449,7 +456,7 @@ function showUpgradeModal(reason = "manual") {
           box-shadow:0 4px 16px var(--signal-glow);">φ</div>
         <div>
           <h2 style="font-family:var(--serif);font-size:1.2rem;font-weight:400;
-            color:var(--text);margin-bottom:2px;line-height:1.2;">Start your 14-day free trial</h2>
+            color:var(--text);margin-bottom:2px;line-height:1.2;">Upgrade to Shield</h2>
           <p style="font-size:.73rem;color:var(--text-3);line-height:1.4;">
             Full access · Cancel anytime · Less than half a Wegovy copay
           </p>
@@ -463,7 +470,7 @@ function showUpgradeModal(reason = "manual") {
           font-size:.8rem;color:var(--amber);
           display:flex;align-items:center;gap:8px;">
           <i class="fa-solid fa-triangle-exclamation" style="flex-shrink:0;"></i>
-          <span><strong>Shield plan required</strong> — Start your 14-day free trial to unlock lab uploads and cliff detection.</span>
+          <span><strong>You've used your 3 free lab reports</strong> — Upgrade to Shield for unlimited uploads and cliff detection.</span>
         </div>` : ""}
 
       <div style="
@@ -503,7 +510,7 @@ function showUpgradeModal(reason = "manual") {
             Shield Annual
             <span style="font-size:.58rem;font-weight:700;background:rgba(0,0,0,.2);color:#0a0b0e;padding:2px 7px;border-radius:20px;letter-spacing:.04em;">BEST VALUE</span>
           </span>
-          <span style="font-family:var(--mono);font-size:1rem;">$179<span style="font-size:.72rem;font-weight:500;">/yr</span></span>
+          <span style="font-family:var(--mono);font-size:1rem;">$249<span style="font-size:.72rem;font-weight:500;">/yr</span></span>
         </button>
 
         <button id="ppMonthlyBtn" onclick="initiatePayPalCheckout('monthly')" style="
@@ -521,7 +528,7 @@ function showUpgradeModal(reason = "manual") {
       </div>
 
       <div style="font-size:.68rem;color:var(--text-3);text-align:center;line-height:1.6;margin-bottom:10px;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;">
-        14-day free trial on both plans · HSA/FSA eligible · Save $120 on annual vs monthly
+        HSA/FSA eligible · Annual = 2 months free
       </div>
 
       <div id="upgradeStatus" style="text-align:center;font-size:.78rem;color:var(--text-3);min-height:18px;margin-bottom:6px;"></div>
@@ -543,7 +550,7 @@ function closeUpgradeModal() {
 
 // ── FIX-4: PayPal checkout ─────────────────────────────────────────────────
 async function initiatePayPalCheckout(plan = "monthly") {
-  const PLAN_LABELS = { monthly: "Shield Monthly — $24.99/mo", annual: "Shield Annual — $179/yr" };
+  const PLAN_LABELS = { monthly: "Shield Monthly — $24.99/mo", annual: "Shield Annual — $249/yr" };
   const btnId    = plan === "annual" ? "ppAnnualBtn" : "ppMonthlyBtn";
   const btn      = el(btnId);
   const statusEl = el("upgradeStatus");
@@ -1268,7 +1275,7 @@ async function sendMessage(text) {
 
       // ── Lab report / document: use /analyze pipeline ─────────────────
       // (Meal photos are handled by _queueMealUpload which sets _docCtx directly)
-      if (!isPro) {
+      if (!isPro && !isMealPhoto && !_canUpload()) {
         _isSending = false;
         setSendingState(false);
         showUpgradeModal("upload");
@@ -1426,7 +1433,8 @@ async function _postChatActions(reply, userText, responseData) {
   if (responseData?.plan) {
     _userPlan = responseData.plan;
     if (responseData.reports_remaining !== undefined) {
-      // trial model — ignore per-report counter from backend
+      _reportsRemaining = responseData.reports_remaining;
+      window._reportsRemaining = _reportsRemaining;
     }
     _renderPlanBadge();
   }

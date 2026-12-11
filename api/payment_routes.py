@@ -7,7 +7,8 @@ PRICING:
   Free            — $0, limited        (plan key: "free")
                     3 lifetime lab report uploads, 15 chats/day
   Shield Monthly  — $24.99/mo          (plan key: "monthly")
-  Shield Annual   — $179/yr ($14.92/mo — save $120, 5 months free) (plan key: "annual")
+  Shield Annual   — $249/yr ($20.75/mo — 2 months free)  (plan key: "annual")
+  Partner code    — $20 off first year / $10 off first month (dietitian codes, e.g. SARAH20)
   Shield (admin)  — founder/admin-granted, full access (plan key: "pro")
 
 HOW PAYPAL SUBSCRIPTIONS WORK:
@@ -28,7 +29,10 @@ REQUIRED ENV VARS:
   PAYPAL_CLIENT_SECRET      — from PayPal Developer dashboard
   PAYPAL_WEBHOOK_ID         — from PayPal Developer dashboard
   PAYPAL_PLAN_MONTHLY_ID    — Billing Plan ID P-xxx for $24.99/mo
-  PAYPAL_PLAN_ANNUAL_ID     — Billing Plan ID P-xxx for $179/yr
+  PAYPAL_PLAN_ANNUAL_ID     — Billing Plan ID P-xxx for $249/yr
+  PAYPAL_PLAN_MONTHLY_CODE_ID — Plan: first month $14.99, then $24.99/mo   (partner code)
+  PAYPAL_PLAN_ANNUAL_CODE_ID  — Plan: first year $229, then $249/yr        (partner code)
+                              (create all four with scripts/create_paypal_plans.py)
   PAYPAL_ENV                — "sandbox" (default) or "live"
   FRONTEND_URL              — e.g. https://curabook.com
   ADMIN_SECRET              — for admin endpoints
@@ -55,6 +59,8 @@ PAYPAL_CLIENT_SECRET    = os.getenv("PAYPAL_CLIENT_SECRET", "")
 PAYPAL_WEBHOOK_ID       = os.getenv("PAYPAL_WEBHOOK_ID", "")
 PAYPAL_PLAN_MONTHLY_ID  = os.getenv("PAYPAL_PLAN_MONTHLY_ID", "")
 PAYPAL_PLAN_ANNUAL_ID   = os.getenv("PAYPAL_PLAN_ANNUAL_ID", "")
+PAYPAL_PLAN_MONTHLY_CODE_ID = os.getenv("PAYPAL_PLAN_MONTHLY_CODE_ID", "")
+PAYPAL_PLAN_ANNUAL_CODE_ID  = os.getenv("PAYPAL_PLAN_ANNUAL_CODE_ID", "")
 PAYPAL_ENV              = os.getenv("PAYPAL_ENV", "sandbox")   # "sandbox" | "live"
 FRONTEND_URL            = os.getenv("FRONTEND_URL", "https://curabook.com")
 ADMIN_SECRET            = os.getenv("ADMIN_SECRET", "")
@@ -77,9 +83,9 @@ PLAN_PRICING = {
         "paypal_plan":   PAYPAL_PLAN_MONTHLY_ID,
     },
     "annual":   {
-        "amount":        179.00,
+        "amount":        249.00,
         "currency":      "USD",
-        "description":   "Curabook PHI Shield — $179/yr (save $120 — 5 months free)",
+        "description":   "Curabook PHI Shield — $249/yr (2 months free)",
         "interval_days": 365,
         "paypal_plan":   PAYPAL_PLAN_ANNUAL_ID,
     },
@@ -93,6 +99,13 @@ PLAN_DISPLAY = {
 }
 
 _PRO_PLANS = {"monthly", "annual", "pro"}
+
+# Partner (dietitian) code: fixed dollar discount on the FIRST payment only.
+PARTNER_DISCOUNT = {"monthly": 10.00, "annual": 20.00}
+PARTNER_PAYPAL_PLAN = {
+    "monthly": PAYPAL_PLAN_MONTHLY_CODE_ID,
+    "annual":  PAYPAL_PLAN_ANNUAL_CODE_ID,
+}
 
 # One-time PA Appeal purchase
 PA_APPEAL_PRICE = 79.00  # USD per appeal packet
@@ -215,6 +228,7 @@ def _activate_pro(supabase, user_id: str, plan: str, subscription_id: str = "") 
 
     supabase.table("user_profiles").upsert(update_data, on_conflict="user_id").execute()
     logger.info(f"[PAY] Activated {normalized_plan} for {user_id[:8]}, ends {end_date[:10]}")
+    _mark_partner_paid(supabase, user_id, normalized_plan)
 
 
 def _downgrade_to_free(supabase, user_id: str) -> None:
@@ -270,7 +284,7 @@ def payment_config():
         "paypal_env":        PAYPAL_ENV,
         "plans": {
             "monthly":   {"amount": 24.99, "currency": "USD", "label": "Shield — $24.99/mo",           "interval": "monthly"},
-            "annual":    {"amount": 179,   "currency": "USD", "label": "Shield — $179/yr",             "interval": "annual",  "saves": "Save $120 — 5 months free"},
+            "annual":    {"amount": 249,   "currency": "USD", "label": "Shield — $249/yr",             "interval": "annual",  "saves": "2 months free"},
         },
         "free_report_limit": FREE_REPORT_LIMIT,
         "pa_appeal_price": PA_APPEAL_PRICE,
@@ -407,6 +421,216 @@ def payment_status():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# PARTNER (DIETITIAN) CODES
+# ══════════════════════════════════════════════════════════════════════════════
+# A partner code gives the new subscriber a fixed discount on their FIRST payment
+# ($20 off annual, $10 off monthly). Every signup/payment is recorded against the code so
+# partner payouts can be agreed later from real numbers. Tables: migrations/partner_codes.sql
+
+import re as _re
+import hmac as _hmac
+import time as _time
+
+_code_hits: dict = {}   # ip -> [timestamps]  (tiny in-memory brute-force limiter)
+
+
+def _norm_code(raw) -> str:
+    return _re.sub(r"[^A-Za-z0-9]", "", str(raw or "")).upper()[:20]
+
+
+def _rate_limited(ip: str, limit: int = 12, window: int = 60) -> bool:
+    now = _time.time()
+    hits = [t for t in _code_hits.get(ip, []) if now - t < window]
+    hits.append(now)
+    _code_hits[ip] = hits
+    if len(_code_hits) > 5000:          # keep the dict from growing forever
+        _code_hits.clear()
+    return len(hits) > limit
+
+
+def _client_ip() -> str:
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() if fwd else request.remote_addr) or "?"
+
+
+def _lookup_code(supabase, code: str):
+    if not code or len(code) < 3:
+        return None
+    try:
+        res = (supabase.table("partner_codes").select("code,partner_name,active")
+               .eq("code", code).limit(1).execute())
+        if res.data and res.data[0].get("active", True):
+            return res.data[0]
+    except Exception as e:
+        logger.warning(f"[PARTNER] lookup failed: {e}")
+    return None
+
+
+def _discount_summary() -> dict:
+    """What the user will pay on the first payment, per plan. 'available' is False until the
+    matching PayPal plan exists, so the UI never promises a discount PayPal can't charge."""
+    out = {}
+    for plan, off in PARTNER_DISCOUNT.items():
+        full = PLAN_PRICING[plan]["amount"]
+        out[plan] = {
+            "off":           off,
+            "full_price":    full,
+            "first_payment": round(full - off, 2),
+            "available":     bool(PARTNER_PAYPAL_PLAN.get(plan)),
+        }
+    return out
+
+
+def _get_redemption(supabase, user_id: str):
+    try:
+        res = (supabase.table("partner_redemptions").select("*")
+               .eq("user_id", user_id).limit(1).execute())
+        return res.data[0] if res.data else None
+    except Exception:
+        return None
+
+
+def _attach_code(supabase, user_id: str, code: str):
+    """Record that this user came through a partner code. Returns (ok, error_message)."""
+    existing = _get_redemption(supabase, user_id)
+    if existing and existing.get("first_paid_at"):
+        return False, "A code can only be used on your first subscription."
+    try:
+        supabase.table("partner_redemptions").upsert({
+            "user_id":     user_id,
+            "code":        code,
+            "attached_at": _now_iso(),
+        }, on_conflict="user_id").execute()
+        supabase.table("user_profiles").upsert(
+            {"user_id": user_id, "partner_code": code}, on_conflict="user_id").execute()
+        return True, ""
+    except Exception as e:
+        logger.error(f"[PARTNER] attach failed: {e}")
+        return False, "Could not apply the code right now. Please try again."
+
+
+def _mark_partner_paid(supabase, user_id: str, plan: str) -> None:
+    """Called whenever a plan is activated. Stamps the user's first paid conversion on their code."""
+    try:
+        red = _get_redemption(supabase, user_id)
+        if not red or red.get("first_paid_at"):
+            return
+        full = PLAN_PRICING.get(plan, {}).get("amount", 0)
+        paid = round(full - PARTNER_DISCOUNT.get(plan, 0), 2) if red.get("discount_used") else full
+        supabase.table("partner_redemptions").update({
+            "first_paid_at": _now_iso(), "plan": plan, "amount": paid,
+        }).eq("user_id", user_id).execute()
+    except Exception as e:
+        logger.warning(f"[PARTNER] mark paid failed (non-fatal): {e}")
+
+
+@payment_bp.route("/api/partner/validate", methods=["POST"])
+def partner_validate():
+    """Public (used on the signup page before an account exists)."""
+    if _rate_limited(_client_ip()):
+        return jsonify({"valid": False, "error": "Too many attempts. Please wait a minute."}), 429
+    from app import supabase
+    code = _norm_code((request.json or {}).get("code"))
+    row = _lookup_code(supabase, code)
+    if not row:
+        return jsonify({"valid": False, "error": "That code isn't valid."})
+    return jsonify({
+        "valid":        True,
+        "code":         row["code"],
+        "partner_name": row.get("partner_name") or "",
+        "discounts":    _discount_summary(),
+    })
+
+
+@payment_bp.route("/api/partner/attach", methods=["POST"])
+def partner_attach():
+    """Authed: remember that this account used a partner code."""
+    supabase, get_user, _ = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    code = _norm_code((request.json or {}).get("code"))
+    if not _lookup_code(supabase, code):
+        return jsonify({"error": "That code isn't valid."}), 400
+    ok, err = _attach_code(supabase, user.id, code)
+    if not ok:
+        return jsonify({"error": err}), 400
+    return jsonify({"success": True, "code": code, "discounts": _discount_summary()})
+
+
+@payment_bp.route("/api/partner/mine", methods=["GET"])
+def partner_mine():
+    """Authed: the code attached to this account (if it can still be used) and its prices."""
+    supabase, get_user, _ = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    red = _get_redemption(supabase, user.id)
+    if not red or red.get("first_paid_at"):
+        return jsonify({"code": None})
+    row = _lookup_code(supabase, red["code"])
+    if not row:
+        return jsonify({"code": None})
+    return jsonify({"code": row["code"], "partner_name": row.get("partner_name") or "",
+                    "discounts": _discount_summary()})
+
+
+def _admin_ok() -> bool:
+    given = request.headers.get("X-Admin-Secret", "")
+    return bool(ADMIN_SECRET) and _hmac.compare_digest(given, ADMIN_SECRET)
+
+
+@payment_bp.route("/api/payment/admin/partner-codes", methods=["POST"])
+def admin_create_partner_code():
+    """Body: {code, partner_name, partner_email?, notes?}   Header: X-Admin-Secret"""
+    if not _admin_ok():
+        return jsonify({"error": "Forbidden"}), 403
+    from app import supabase
+    b = request.json or {}
+    code = _norm_code(b.get("code"))
+    if len(code) < 3:
+        return jsonify({"error": "code must be 3-20 letters/numbers"}), 400
+    supabase.table("partner_codes").upsert({
+        "code":          code,
+        "partner_name":  (b.get("partner_name") or "")[:120],
+        "partner_email": (b.get("partner_email") or "")[:200],
+        "notes":         (b.get("notes") or "")[:500],
+        "active":        bool(b.get("active", True)),
+    }, on_conflict="code").execute()
+    return jsonify({"success": True, "code": code})
+
+
+@payment_bp.route("/api/payment/admin/partner-report", methods=["GET"])
+def admin_partner_report():
+    """Per-partner funnel: signups with the code -> paying customers. Header: X-Admin-Secret"""
+    if not _admin_ok():
+        return jsonify({"error": "Forbidden"}), 403
+    from app import supabase
+    codes = supabase.table("partner_codes").select("*").execute().data or []
+    reds  = supabase.table("partner_redemptions").select("*").execute().data or []
+    by_code: dict = {}
+    for r in reds:
+        by_code.setdefault(r["code"], []).append(r)
+    report = []
+    for c in codes:
+        rows = by_code.get(c["code"], [])
+        paid = [r for r in rows if r.get("first_paid_at")]
+        report.append({
+            "code":          c["code"],
+            "partner":       c.get("partner_name"),
+            "active":        c.get("active", True),
+            "signups":       len(rows),
+            "paid":          len(paid),
+            "annual":        sum(1 for r in paid if r.get("plan") == "annual"),
+            "monthly":       sum(1 for r in paid if r.get("plan") == "monthly"),
+            "first_payments_total": round(sum(float(r.get("amount") or 0) for r in paid), 2),
+            "conversion_pct": round(100 * len(paid) / len(rows), 1) if rows else 0,
+        })
+    report.sort(key=lambda x: (-x["paid"], -x["signups"]))
+    return jsonify({"partners": report})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # CREATE PAYPAL SUBSCRIPTION — Step 1 of checkout
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -432,6 +656,23 @@ def create_paypal_subscription():
 
     pricing = PLAN_PRICING[plan]
     plan_id = pricing["paypal_plan"]
+
+    # Partner code: attach any code sent with this request, then use the discounted PayPal plan
+    # (first payment only) if this user has a code, has never paid before, and that plan exists.
+    discount_applied = False
+    code_in = _norm_code(body.get("code"))
+    if code_in and _lookup_code(supabase, code_in):
+        _attach_code(supabase, user.id, code_in)
+    red = _get_redemption(supabase, user.id)
+    if red and not red.get("first_paid_at") and PARTNER_PAYPAL_PLAN.get(plan):
+        plan_id = PARTNER_PAYPAL_PLAN[plan]
+        discount_applied = True
+    try:
+        if red:
+            supabase.table("partner_redemptions").update(
+                {"discount_used": discount_applied}).eq("user_id", user.id).execute()
+    except Exception:
+        pass
 
     if not plan_id:
         return jsonify({
@@ -484,9 +725,10 @@ def create_paypal_subscription():
         logger.info(f"[PAY] Created subscription {subscription_id} for {user.id[:8]}, plan={plan}")
 
         return jsonify({
-            "subscription_id": subscription_id,
-            "approve_url":     approve_url,
-            "plan":            plan,
+            "subscription_id":  subscription_id,
+            "approve_url":      approve_url,
+            "plan":             plan,
+            "discount_applied": discount_applied,
         })
 
     except requests.HTTPError as e:
