@@ -28,8 +28,12 @@ Register in app.py:
 ═══════════════════════════════════════════════════════════════════════════
 """
 
+import hashlib
+import hmac
 import os
 import re
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify
@@ -38,6 +42,80 @@ sms_bp = Blueprint("sms", __name__)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+# ── Abuse protection for the pre-login OTP endpoints ──────────────────────────
+# Every text costs real money and these endpoints need no login, so bots can use
+# them to run up the bill (SMS pumping). Limits are in memory: fine for a small
+# number of workers, and Twilio Verify adds its own per-number limits on top.
+
+_hits: dict = {}
+_hits_lock = threading.Lock()
+_day = {"d": "", "n": 0}
+
+
+def _client_ip() -> str:
+    """The address Render's proxy saw. It appends the real client to the END of
+    X-Forwarded-For, so the last entry cannot be forged by the caller (the first can)."""
+    parts = [p.strip() for p in (request.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
+    return (parts[-1] if parts else (request.remote_addr or "unknown"))[:64]
+
+
+def _too_many(key: str, limit: int, window: int) -> bool:
+    """Count this call; True when the key has gone over `limit` inside `window` seconds."""
+    now = time.time()
+    with _hits_lock:
+        recent = [t for t in _hits.get(key, []) if now - t < window]
+        over = len(recent) >= limit
+        if not over:
+            recent.append(now)
+        _hits[key] = recent
+        if len(_hits) > 20000:                       # keep memory bounded
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > 7200][:5000]:
+                _hits.pop(k, None)
+    return over
+
+
+def _daily_cap_reached() -> bool:
+    """Hard ceiling on OTP texts per UTC day (env OTP_DAILY_CAP, default 300)."""
+    try:
+        cap = int(os.getenv("OTP_DAILY_CAP", "300"))
+    except ValueError:
+        cap = 300
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _hits_lock:
+        if _day["d"] != today:
+            _day["d"], _day["n"] = today, 0
+        if _day["n"] >= cap:
+            return True
+        _day["n"] += 1
+        return False
+
+
+# A signed receipt that "this phone passed the code check". Lets the server (not the
+# browser) mark a number as verified once the account exists.
+_PROOF_TTL = 3 * 3600
+
+
+def _proof_key() -> bytes:
+    return (os.getenv("OTP_PROOF_SECRET") or os.getenv("TWILIO_AUTH_TOKEN") or "").encode()
+
+
+def _make_proof(phone: str) -> str:
+    exp = str(int(time.time()) + _PROOF_TTL)
+    sig = hmac.new(_proof_key(), f"{phone}|{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _proof_ok(phone: str, proof: str) -> bool:
+    try:
+        exp, sig = (proof or "").split(".", 1)
+        if int(exp) < time.time() or not _proof_key():
+            return False
+        good = hmac.new(_proof_key(), f"{phone}|{exp}".encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(good, sig)
+    except Exception:
+        return False
+
 
 def _twilio():
     """Lazy-load Twilio client so app starts even if twilio not installed."""
@@ -108,6 +186,16 @@ def _parse_ts(v):
 _ALL_TYPES = ["cliff", "labs", "protein", "weekly"]
 
 
+def _sms_on() -> bool:
+    from services.sms_dispatch import sms_enabled
+    return sms_enabled()
+
+
+def _push_on() -> bool:
+    from services.notify import push_ready
+    return push_ready()
+
+
 def _deps():
     from app import supabase
     from services.auth import get_authenticated_user
@@ -132,6 +220,13 @@ def send_otp():
     normalized = _normalize_phone(phone)
     if not normalized:
         return jsonify({"error": "Enter a valid mobile number with country code."}), 400
+
+    # Abuse limits: per caller, per number, and a hard daily ceiling
+    if _too_many("otp-ip:" + _client_ip(), 10, 3600) or _too_many("otp-ph:" + normalized, 4, 3600):
+        return jsonify({"error": "Too many code requests. Please wait a while and try again."}), 429
+    if _daily_cap_reached():
+        print("[SMS] OTP daily cap reached — blocking new sends")
+        return jsonify({"error": "We're getting a lot of sign-ups right now. Please try again later."}), 429
 
     try:
         client = _twilio()
@@ -171,6 +266,9 @@ def verify_otp():
     if not code or not re.match(r"^\d{4,8}$", code):
         return jsonify({"verified": False, "error": "Enter the 6-digit code from your text."}), 400
 
+    if _too_many("chk-ip:" + _client_ip(), 30, 3600) or _too_many("chk-ph:" + normalized, 10, 3600):
+        return jsonify({"verified": False, "error": "Too many attempts. Please wait a while and try again."}), 429
+
     try:
         client = _twilio()
         result = client.verify.v2.services(_verify_sid()) \
@@ -178,7 +276,7 @@ def verify_otp():
             .create(to=normalized, code=code)
 
         if result.status == "approved":
-            return jsonify({"verified": True})
+            return jsonify({"verified": True, "proof": _make_proof(normalized)})
         else:
             return jsonify({"verified": False, "error": "Incorrect code. Please try again."}), 400
 
@@ -217,6 +315,8 @@ def sms_opt_in():
         return jsonify({"error": "Enter a valid mobile number with country code."}), 400
     if not re.match(r"^\d{4,8}$", code):
         return jsonify({"error": "Enter the 6-digit code from your text."}), 400
+    if _too_many("optin-u:" + str(user.id), 15, 3600):
+        return jsonify({"error": "Too many attempts. Please wait a while and try again."}), 429
 
     try:
         check = _twilio().verify.v2.services(_verify_sid()) \
@@ -248,6 +348,42 @@ def sms_opt_in():
     except Exception as e:
         err = str(e)
         print(f"[SMS] opt-in DB error: {err}")
+        if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
+            return jsonify({"error": "That number is already linked to another account."}), 409
+        return jsonify({"error": "Could not save your number. Please try again."}), 500
+
+
+# ── Confirm a phone that was verified before the account existed ─────────────
+
+@sms_bp.route("/api/sms/confirm-phone", methods=["POST"])
+def confirm_phone():
+    """
+    Email sign-up verifies the number BEFORE the account exists. Once the user is
+    signed in, the browser hands back the signed receipt from verify-otp and the
+    server saves the number as verified. The browser can no longer claim it itself.
+
+    Body: { "phone": "+15550001234", "proof": "<from verify-otp>", "timezone": "Asia/Kolkata" }
+    """
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    body  = request.get_json(silent=True) or {}
+    phone = _normalize_phone(body.get("phone", ""))
+    if not phone or not _proof_ok(phone, str(body.get("proof") or "")):
+        return jsonify({"error": "Verification expired. Please verify your number again."}), 400
+    tzname = (body.get("timezone") or "").strip()
+    now = datetime.now(timezone.utc).isoformat()
+    row = {"user_id": user.id, "phone_number": phone, "sms_opt_in": True, "sms_opt_in_at": now,
+           "phone_verified": True, "phone_verified_at": now}
+    if _valid_tz(tzname):
+        row["sms_timezone"] = tzname
+    try:
+        supabase.table("user_profiles").upsert(row, on_conflict="user_id").execute()
+        return jsonify({"success": True, "phone": _mask_phone(phone)})
+    except Exception as e:
+        err = str(e)
+        print(f"[SMS] confirm-phone DB error: {err}")
         if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
             return jsonify({"error": "That number is already linked to another account."}), 409
         return jsonify({"error": "Could not save your number. Please try again."}), 500
@@ -369,7 +505,7 @@ def get_preferences():
         return jsonify({"error": "Unauthorized"}), 401
     try:
         res = supabase.table("user_profiles") \
-            .select("phone_number,sms_opt_in,phone_verified,sms_pref_hour,sms_timezone,sms_types") \
+            .select("phone_number,sms_opt_in,phone_verified,sms_pref_hour,sms_timezone,sms_types,push_opt_in") \
             .eq("user_id", user.id).limit(1).execute()
         row = (res.data or [{}])[0]
     except Exception as e:
@@ -384,6 +520,9 @@ def get_preferences():
         "hour":       8 if row.get("sms_pref_hour") is None else row.get("sms_pref_hour"),
         "timezone":   row.get("sms_timezone") or "",
         "types":      types if isinstance(types, list) else _ALL_TYPES,
+        "sms_available":  _sms_on(),
+        "push_available": _push_on(),
+        "push_on":        bool(row.get("push_opt_in")),
     })
 
 
@@ -531,3 +670,228 @@ def record_visit():
         out["logs_since"] = 0
 
     return jsonify(out)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PREVIEW + TEST TEXT — lets a user (and you) see exactly what an alert looks like
+# ══════════════════════════════════════════════════════════════════════════════
+
+_test_hits: dict = {}   # user_id -> [timestamps]   (max 3 test texts / hour)
+
+_PROFILE_COLS = ("user_id,phone_number,phone_verified,first_name,last_dose_date,glp1_status,medication_name,"
+                 "goal_weight_lbs,current_weight_lbs,sms_timezone,sms_types")
+
+
+def _build_preview(supabase, user_id: str):
+    """Return (profile, sms_type, body, is_sample). Ignores the once-a-day and time-of-day limits."""
+    from services.sms_dispatch import _decide_alert, _link
+    import secrets
+    res = supabase.table("user_profiles").select(_PROFILE_COLS).eq("user_id", user_id).limit(1).execute()
+    profile = (res.data or [None])[0]
+    if not profile:
+        return None, None, None, False
+    alert = _decide_alert(supabase, user_id, profile)
+    if alert:
+        return profile, alert[0], alert[1], False
+    name = profile.get("first_name") or "there"
+    sample = (f"PHI: {name}, your daily plan is ready - today's protein, drug-level and cliff check in one place: "
+              f"{_link(secrets.token_hex(5))} Reply STOP to opt out.")
+    return profile, "daily_plan", sample, True
+
+
+@sms_bp.route("/api/sms/preview", methods=["POST"])
+def sms_preview():
+    """Shows the text PHI would send you right now. Sends nothing."""
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        _, sms_type, body, is_sample = _build_preview(supabase, user.id)
+    except Exception as e:
+        print(f"[SMS] preview error: {e}")
+        return jsonify({"error": "Could not build a preview right now."}), 500
+    if not body:
+        return jsonify({"error": "Complete your profile first."}), 400
+    return jsonify({"type": sms_type, "body": body, "sample": is_sample,
+                    "length": len(body), "segments": 1 if len(body) <= 160 else -(-len(body) // 153)})
+
+
+def _friendly_twilio_error(e: Exception) -> str:
+    code = getattr(e, "code", None)
+    msg = str(e)
+    if "TWILIO_FROM_NUMBER not set" in msg:
+        return "Texting isn't switched on yet: the sender number isn't set on the server."
+    if code == 30034 or "30034" in msg:
+        return "US carriers haven't approved Curabook's number yet (registration pending). Texts will work once it's approved."
+    if code == 21408 or "21408" in msg:
+        return "Texting to this country isn't enabled on the Twilio account yet (Messaging → Geo permissions)."
+    if code == 21608 or "21608" in msg:
+        return "The Twilio account is still a trial account, which can only text verified numbers. Upgrade the account."
+    if code in (21211, 21614) or "21211" in msg or "21614" in msg:
+        return "That number can't receive texts. Check it in Notification settings."
+    if code == 21610 or "21610" in msg:
+        return "This number replied STOP earlier. Reply START to the Curabook number to turn texts back on."
+    return "The text could not be sent. Please try again later."
+
+
+@sms_bp.route("/api/sms/test", methods=["POST"])
+def sms_test():
+    """Sends the user a real text of their current alert to their verified number (3 per hour)."""
+    import time
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if not _sms_on():
+        return jsonify({"sent": False, "error": "Text alerts are switched off for now. Alerts arrive in the app and as notifications."})
+
+    now = time.time()
+    hits = [t for t in _test_hits.get(user.id, []) if now - t < 3600]
+    if len(hits) >= 3:
+        return jsonify({"sent": False, "error": "You've sent a few test texts already. Try again in an hour."}), 429
+    hits.append(now)
+    _test_hits[user.id] = hits
+
+    try:
+        profile, _t, body, _s = _build_preview(supabase, user.id)
+    except Exception as e:
+        print(f"[SMS] test build error: {e}")
+        return jsonify({"sent": False, "error": "Could not build the text right now."}), 500
+    if not profile or not profile.get("phone_number") or not profile.get("phone_verified"):
+        return jsonify({"sent": False, "error": "Add and verify your mobile number first."}), 400
+
+    try:
+        from services.sms_dispatch import _get_twilio, _from_number
+        msg = _get_twilio().messages.create(body="[Test] " + body, from_=_from_number(), to=profile["phone_number"])
+    except Exception as e:
+        print(f"[SMS] test send failed for {user.id[:8]}: {e}")
+        return jsonify({"sent": False, "error": _friendly_twilio_error(e)})
+    # Deliberately NOT written to sms_log: a test must not use up today's real alert.
+    return jsonify({"sent": True, "to": _mask_phone(profile["phone_number"]), "sid": getattr(msg, "sid", "")})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# NOTIFICATION BELL + BROWSER PUSH
+# ══════════════════════════════════════════════════════════════════════════════
+
+_push_test_hits: dict = {}
+
+
+@sms_bp.route("/api/push/key", methods=["GET"])
+def push_key():
+    """Public: the key the browser needs to subscribe. available=false until VAPID keys are set."""
+    import os
+    return jsonify({"available": _push_on(), "key": os.getenv("VAPID_PUBLIC_KEY") if _push_on() else None})
+
+
+@sms_bp.route("/api/push/subscribe", methods=["POST"])
+def push_subscribe():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    if not _push_on():
+        return jsonify({"error": "Notifications aren't switched on on the server yet."}), 503
+    b = request.get_json(silent=True) or {}
+    sub = b.get("subscription") or {}
+    keys = sub.get("keys") or {}
+    endpoint, p256dh, auth = sub.get("endpoint", ""), keys.get("p256dh", ""), keys.get("auth", "")
+    if not (endpoint.startswith("https://") and p256dh and auth and len(endpoint) < 1000):
+        return jsonify({"error": "That notification subscription isn't valid."}), 400
+    try:
+        supabase.table("push_subscriptions").upsert({
+            "user_id": user.id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
+            "user_agent": (request.headers.get("User-Agent") or "")[:200],
+        }, on_conflict="endpoint").execute()
+        # keep at most 5 devices per user (newest win)
+        rows = (supabase.table("push_subscriptions").select("id").eq("user_id", user.id)
+                .order("created_at", desc=True).execute().data or [])
+        for r in rows[5:]:
+            supabase.table("push_subscriptions").delete().eq("id", r["id"]).execute()
+        supabase.table("user_profiles").update({"push_opt_in": True}).eq("user_id", user.id).execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[PUSH] subscribe error: {e}")
+        return jsonify({"error": "Could not save your notification settings."}), 500
+
+
+@sms_bp.route("/api/push/unsubscribe", methods=["POST"])
+def push_unsubscribe():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    endpoint = (request.get_json(silent=True) or {}).get("endpoint")
+    try:
+        q = supabase.table("push_subscriptions").delete().eq("user_id", user.id)
+        (q.eq("endpoint", endpoint) if endpoint else q).execute()
+        left = supabase.table("push_subscriptions").select("id").eq("user_id", user.id).limit(1).execute().data
+        if not left:
+            supabase.table("user_profiles").update({"push_opt_in": False}).eq("user_id", user.id).execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[PUSH] unsubscribe error: {e}")
+        return jsonify({"error": "Could not update your notification settings."}), 500
+
+
+@sms_bp.route("/api/push/test", methods=["POST"])
+def push_test():
+    import time
+    from services.notify import send_push
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    now = time.time()
+    hits = [t for t in _push_test_hits.get(user.id, []) if now - t < 3600]
+    if len(hits) >= 5:
+        return jsonify({"sent": 0, "error": "You've sent a few test notifications already. Try again in an hour."}), 429
+    hits.append(now)
+    _push_test_hits[user.id] = hits
+    n = send_push(supabase, user.id, "Curabook PHI", "Notifications are working. You're all set.", tag="phi-test")
+    if not n:
+        return jsonify({"sent": 0, "error": "No device accepted the notification. Turn notifications off and on again."})
+    return jsonify({"sent": n})
+
+
+@sms_bp.route("/api/notifications", methods=["GET"])
+def list_notifications():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        limit = max(1, min(int(request.args.get("limit", 30)), 50))
+    except ValueError:
+        limit = 30
+    try:
+        rows = (supabase.table("notifications").select("id,kind,title,body,url,created_at,read_at")
+                .eq("user_id", user.id).order("created_at", desc=True).limit(limit).execute().data or [])
+        unread = (supabase.table("notifications").select("id").eq("user_id", user.id)
+                  .is_("read_at", "null").limit(100).execute().data or [])
+        return jsonify({"notifications": rows, "unread": len(unread)})
+    except Exception as e:
+        print(f"[NOTIFY] list error: {e}")
+        return jsonify({"notifications": [], "unread": 0})
+
+
+@sms_bp.route("/api/notifications/read", methods=["POST"])
+def mark_notifications_read():
+    from datetime import datetime, timezone
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    ids = (request.get_json(silent=True) or {}).get("ids")
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        q = supabase.table("notifications").update({"read_at": now}).eq("user_id", user.id).is_("read_at", "null")
+        if isinstance(ids, list) and ids:
+            q = q.in_("id", [int(i) for i in ids[:100]])
+        q.execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[NOTIFY] mark-read error: {e}")
+        return jsonify({"error": "Could not update notifications."}), 500

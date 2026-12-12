@@ -244,6 +244,45 @@ def _downgrade_to_free(supabase, user_id: str) -> None:
     logger.info(f"[PAY] Downgraded to free: {user_id[:8]}")
 
 
+def _paid_time_left(supabase, user_id: str) -> bool:
+    """True when the user's paid period has not ended yet."""
+    try:
+        res = (supabase.table("user_profiles").select("subscription_end_date")
+               .eq("user_id", user_id).limit(1).execute())
+        end = ((res.data or [{}])[0].get("subscription_end_date") or "")
+        if not end:
+            return False
+        dt = datetime.fromisoformat(str(end).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt > datetime.now(timezone.utc)
+    except Exception:
+        return False
+
+
+def sweep_expired_plans(supabase, grace_days: int = 3) -> int:
+    """
+    Move people to free once their paid period is over. Runs from the hourly cron.
+    Only touches (a) people who cancelled and (b) plans with no PayPal subscription
+    behind them (manual grants). An active PayPal subscriber is never downgraded here,
+    even if a renewal webhook was late; PayPal's own events handle those.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=grace_days)).isoformat()
+    n = 0
+    try:
+        res = (supabase.table("user_profiles")
+               .select("user_id,plan,paypal_subscription_id,cancel_at_period_end,subscription_end_date")
+               .neq("plan", "free").lt("subscription_end_date", cutoff).limit(500).execute())
+        for r in (res.data or []):
+            if r.get("cancel_at_period_end") or not r.get("paypal_subscription_id"):
+                _downgrade_to_free(supabase, r["user_id"])
+                _log_payment_event(supabase, r["user_id"], "PLAN_EXPIRED", f"was:{r.get('plan')}")
+                n += 1
+    except Exception as e:
+        logger.warning(f"[PAY] expiry sweep failed: {e}")
+    return n
+
+
 def _user_id_from_subscription(supabase, subscription_id: str) -> str:
     try:
         res = (supabase.table("user_profiles")
@@ -1007,9 +1046,18 @@ def paypal_webhook():
             subscription_id = resource.get("id", "")
             user_id         = _user_id_from_subscription(supabase, subscription_id)
             if user_id:
-                _downgrade_to_free(supabase, user_id)
-                _log_payment_event(supabase, user_id, "SUBSCRIPTION_CANCELLED",
-                                   f"sub:{subscription_id} event:{event_type}")
+                # Someone who cancels keeps what they already paid for: only drop
+                # to free now if EXPIRED, or if there is no paid time left.
+                if event_type != "BILLING.SUBSCRIPTION.EXPIRED" and _paid_time_left(supabase, user_id):
+                    supabase.table("user_profiles").upsert({
+                        "user_id": user_id, "cancel_at_period_end": True, "updated_at": _now_iso(),
+                    }, on_conflict="user_id").execute()
+                    _log_payment_event(supabase, user_id, "SUBSCRIPTION_CANCELLED_KEEP_ACCESS",
+                                       f"sub:{subscription_id} event:{event_type}")
+                else:
+                    _downgrade_to_free(supabase, user_id)
+                    _log_payment_event(supabase, user_id, "SUBSCRIPTION_CANCELLED",
+                                       f"sub:{subscription_id} event:{event_type}")
 
         elif event_type == "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
             subscription_id = resource.get("id", "")

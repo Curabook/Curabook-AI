@@ -155,6 +155,11 @@ def run_sms_alerts():
     try:
         result = dispatch_sms_alerts(supabase)
         print(f"[CRON] SMS dispatch complete: {result}")
+        try:
+            from api.payment_routes import sweep_expired_plans
+            result["plans_expired"] = sweep_expired_plans(supabase)
+        except Exception as e:
+            print(f"[CRON] plan expiry sweep skipped: {e}")
         return jsonify(result)
     except Exception as e:
         print(f"[CRON] SMS dispatch fatal: {e}")

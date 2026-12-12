@@ -68,4 +68,5 @@ Pillow            # PIL — image resize before Vision API (cost control)
 # ── Redis Rate Limiting — Required for multi-worker production ────────────────
 # redis
 twilio>=9.0.0
+pywebpush>=2.0.0
 tzdata

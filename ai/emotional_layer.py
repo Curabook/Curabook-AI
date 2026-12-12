@@ -125,8 +125,7 @@ def classify_emotion(message: str) -> EmotionSignal:
     for emotion, patterns in _EMOTION_PATTERNS.items():
         matches = []
         for pattern in patterns:
-            found = re.findall(pattern, lower)
-            matches.extend(found if isinstance(found[0], str) else [m[0] for m in found] if found else [])
+            matches.extend(m.group(0) for m in re.finditer(pattern, lower))
         if matches:
             detected[emotion] = matches
 
@@ -447,7 +446,7 @@ def get_normalization_statement(signal: EmotionSignal, user_message: str) -> str
         return _NORMALIZATION_STATEMENTS["weight_plateau"]
     if "missed" in lower or "forgot" in lower or "medication" in lower or "med" in lower:
         return _NORMALIZATION_STATEMENTS["med_adherence"]
-    if signal.anxious or "worried" in lower or "scared" in lower:
+    if signal.primary == "anxious" or "worried" in lower or "scared" in lower:
         return _NORMALIZATION_STATEMENTS["number_anxiety"]
     if signal.primary in ("hopeless", "ashamed", "frustrated"):
         return _NORMALIZATION_STATEMENTS["general"]

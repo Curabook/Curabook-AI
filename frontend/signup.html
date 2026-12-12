@@ -967,6 +967,17 @@ async function saveConsentToBackend(token) {
     } catch (e) {}
 }
 
+async function confirmPhoneOnServer(token) {
+    if (!token || !_pendingPhone || !_phoneProof) return;
+    try {
+        await fetch(`${API_BASE}/api/sms/confirm-phone`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body:    JSON.stringify({ phone: _pendingPhone, proof: _phoneProof, timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || '') }),
+        });
+    } catch (e) { /* non-fatal: the number can be verified again from Settings */ }
+}
+
 async function saveOnboardingData() {
     if (!_userId || !supabaseClient) return;
     try {
@@ -995,14 +1006,16 @@ async function saveOnboardingData() {
             profilePayload.phone_number  = ob.phoneNumber;
             profilePayload.sms_opt_in    = true;
             profilePayload.sms_opt_in_at = new Date().toISOString();
-            if (_pendingPhone && _pendingPhone === ob.phoneNumber) {
-                profilePayload.phone_verified    = true;
-                profilePayload.phone_verified_at = new Date().toISOString();
-            }
         } else {
             profilePayload.sms_opt_in = false;
         }
         await supabaseClient.from('user_profiles').upsert(profilePayload, { onConflict: 'user_id' });
+        if (ob.phoneNumber && _pendingPhone === ob.phoneNumber && _phoneProof) {
+            try {
+                const { data: { session: s0 } } = await supabaseClient.auth.getSession();
+                if (s0?.access_token) await confirmPhoneOnServer(s0.access_token);
+            } catch (e) {}
+        }
 
         // Also call backend onboarding endpoint for memory injection
         try {
@@ -1263,6 +1276,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Shared state for OTP flow ─────────────────────────────────────────────────
 let _pendingPhone = null;  // E.164 phone waiting for OTP verification
+let _phoneProof   = null;  // signed receipt from the server that the code was correct
 
 function setOtpStatus(msg, type = '') {
     const el = document.getElementById('otp-status-msg');
@@ -1366,6 +1380,8 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
             return;
         }
 
+        _phoneProof = verData.proof || null;
+
         // OTP confirmed — now create the Supabase account
         setOtpStatus('Phone verified! Creating your account…', 'success');
         btn.innerHTML = '<span class="spinner"></span> Creating account…';
@@ -1399,20 +1415,8 @@ document.getElementById('verifyOtpBtn').addEventListener('click', async () => {
             _accessToken = data.session.access_token;
             setOtpStatus('Saving your profile…', 'success');
             await saveConsentToBackend(_accessToken);
-            // Save verified phone to user_profiles
-            if (_pendingPhone && _userId) {
-                try {
-                    await supabaseClient.from('user_profiles').upsert({
-                        user_id:       _userId,
-                        phone_number:  _pendingPhone,
-                        sms_opt_in:    true,
-                        sms_opt_in_at: new Date().toISOString(),
-                        phone_verified:    true,
-                        phone_verified_at: new Date().toISOString(),
-                        sms_timezone:      (Intl.DateTimeFormat().resolvedOptions().timeZone || null),
-                    }, { onConflict: 'user_id' });
-                } catch(e) { /* non-fatal */ }
-            }
+            // Save verified phone — the server checks the receipt and sets 'verified' itself
+            await confirmPhoneOnServer(_accessToken);
             // Pre-fill panel E phone input
             const panelEPhone = document.getElementById('phoneNumber');
             const panelECountry = document.getElementById('phoneCountry');
