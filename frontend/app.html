@@ -2100,9 +2100,51 @@ function handleMealPhoto(input) {
           '<input type="checkbox" class="npType" value="' + t[0] + '" ' + (p.types.indexOf(t[0]) >= 0 ? 'checked' : '') +
           ' style="width:20px;height:20px;accent-color:var(--signal);"></div>';
       }).join('') +
+      '<div style="font-size:.72rem;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.08em;margin:16px 0 6px;">See what a text looks like</div>' +
+      '<div id="npPreview" style="display:none;margin-bottom:8px;"></div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:6px;">' +
+        '<button class="sms-modal-cancel" id="npPrevBtn" style="flex:1;" onclick="previewAlertText()">Preview today\'s text</button>' +
+        '<button class="sms-modal-cancel" id="npTestBtn" style="flex:1;" onclick="sendTestText()">Text it to me</button></div>' +
+      '<div id="npTestMsg" style="font-size:.74rem;line-height:1.5;min-height:16px;"></div>' +
       '<div class="sms-modal-actions"><button class="sms-modal-cancel" onclick="closeNotifSettings()">Cancel</button>' +
         '<button class="sms-modal-confirm" id="npSave" onclick="saveNotifSettings()">Save</button></div>' +
       '<div class="sms-modal-note">Reply STOP to any text to opt out. <a href="#" onclick="closeNotifSettings();openSmsOptInModal();return false;" style="color:var(--signal);">Change number</a></div>';
+  };
+
+  function linkify(t) {
+    return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/(https?:\/\/[^\s]+)/g,
+      '<a href="$1" target="_blank" rel="noopener" style="color:var(--signal);word-break:break-all;">$1</a>');
+  }
+
+  window.previewAlertText = async function() {
+    const box = $('npPreview'), btn = $('npPrevBtn'), msg = $('npTestMsg');
+    if (msg) msg.textContent = '';
+    btn.disabled = true;
+    try {
+      const d = await phiApi('/api/sms/preview', { method: 'POST', body: {} });
+      box.style.display = 'block';
+      box.innerHTML =
+        '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:16px 16px 16px 4px;padding:12px 14px;font-size:.82rem;line-height:1.55;color:var(--text);">' +
+        linkify(d.body) + '</div>' +
+        '<div style="font-size:.68rem;color:var(--text-3);margin-top:6px;">' + (d.sample ? 'Sample — no alert is due for you today. ' : 'This is what PHI would text you now. ') +
+        d.length + ' characters · ' + d.segments + ' text' + (d.segments > 1 ? 's' : '') + ' · tap the link to see the app as it opens from a text.</div>';
+    } catch (e) {
+      box.style.display = 'block'; box.textContent = e.message || 'Could not build a preview.';
+    }
+    btn.disabled = false;
+  };
+
+  window.sendTestText = async function() {
+    const btn = $('npTestBtn'), msg = $('npTestMsg');
+    btn.disabled = true; btn.textContent = 'Sending…'; msg.style.color = 'var(--text-3)'; msg.textContent = '';
+    try {
+      const d = await phiApi('/api/sms/test', { method: 'POST', body: {} });
+      if (d.sent) { msg.style.color = 'var(--signal)'; msg.textContent = '✓ Sent to ' + d.to + '. It should arrive in a few seconds.'; }
+      else { msg.style.color = 'var(--amber,#fbbf24)'; msg.textContent = d.error || 'Could not send.'; }
+    } catch (e) {
+      msg.style.color = 'var(--amber,#fbbf24)'; msg.textContent = e.message || 'Could not send.';
+    }
+    btn.disabled = false; btn.textContent = 'Text it to me';
   };
 
   window.saveNotifSettings = async function() {

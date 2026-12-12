@@ -531,3 +531,100 @@ def record_visit():
         out["logs_since"] = 0
 
     return jsonify(out)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PREVIEW + TEST TEXT — lets a user (and you) see exactly what an alert looks like
+# ══════════════════════════════════════════════════════════════════════════════
+
+_test_hits: dict = {}   # user_id -> [timestamps]   (max 3 test texts / hour)
+
+_PROFILE_COLS = ("user_id,phone_number,phone_verified,first_name,last_dose_date,glp1_status,medication_name,"
+                 "goal_weight_lbs,current_weight_lbs,sms_timezone,sms_types")
+
+
+def _build_preview(supabase, user_id: str):
+    """Return (profile, sms_type, body, is_sample). Ignores the once-a-day and time-of-day limits."""
+    from services.sms_dispatch import _decide_alert, _link
+    import secrets
+    res = supabase.table("user_profiles").select(_PROFILE_COLS).eq("user_id", user_id).limit(1).execute()
+    profile = (res.data or [None])[0]
+    if not profile:
+        return None, None, None, False
+    alert = _decide_alert(supabase, user_id, profile)
+    if alert:
+        return profile, alert[0], alert[1], False
+    name = profile.get("first_name") or "there"
+    sample = (f"PHI: {name}, your daily plan is ready - today's protein, drug-level and cliff check in one place: "
+              f"{_link(secrets.token_hex(5))} Reply STOP to opt out.")
+    return profile, "daily_plan", sample, True
+
+
+@sms_bp.route("/api/sms/preview", methods=["POST"])
+def sms_preview():
+    """Shows the text PHI would send you right now. Sends nothing."""
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        _, sms_type, body, is_sample = _build_preview(supabase, user.id)
+    except Exception as e:
+        print(f"[SMS] preview error: {e}")
+        return jsonify({"error": "Could not build a preview right now."}), 500
+    if not body:
+        return jsonify({"error": "Complete your profile first."}), 400
+    return jsonify({"type": sms_type, "body": body, "sample": is_sample,
+                    "length": len(body), "segments": 1 if len(body) <= 160 else -(-len(body) // 153)})
+
+
+def _friendly_twilio_error(e: Exception) -> str:
+    code = getattr(e, "code", None)
+    msg = str(e)
+    if "TWILIO_FROM_NUMBER not set" in msg:
+        return "Texting isn't switched on yet: the sender number isn't set on the server."
+    if code == 30034 or "30034" in msg:
+        return "US carriers haven't approved Curabook's number yet (registration pending). Texts will work once it's approved."
+    if code == 21408 or "21408" in msg:
+        return "Texting to this country isn't enabled on the Twilio account yet (Messaging → Geo permissions)."
+    if code == 21608 or "21608" in msg:
+        return "The Twilio account is still a trial account, which can only text verified numbers. Upgrade the account."
+    if code in (21211, 21614) or "21211" in msg or "21614" in msg:
+        return "That number can't receive texts. Check it in Notification settings."
+    if code == 21610 or "21610" in msg:
+        return "This number replied STOP earlier. Reply START to the Curabook number to turn texts back on."
+    return "The text could not be sent. Please try again later."
+
+
+@sms_bp.route("/api/sms/test", methods=["POST"])
+def sms_test():
+    """Sends the user a real text of their current alert to their verified number (3 per hour)."""
+    import time
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    now = time.time()
+    hits = [t for t in _test_hits.get(user.id, []) if now - t < 3600]
+    if len(hits) >= 3:
+        return jsonify({"sent": False, "error": "You've sent a few test texts already. Try again in an hour."}), 429
+    hits.append(now)
+    _test_hits[user.id] = hits
+
+    try:
+        profile, _t, body, _s = _build_preview(supabase, user.id)
+    except Exception as e:
+        print(f"[SMS] test build error: {e}")
+        return jsonify({"sent": False, "error": "Could not build the text right now."}), 500
+    if not profile or not profile.get("phone_number") or not profile.get("phone_verified"):
+        return jsonify({"sent": False, "error": "Add and verify your mobile number first."}), 400
+
+    try:
+        from services.sms_dispatch import _get_twilio, _from_number
+        msg = _get_twilio().messages.create(body="[Test] " + body, from_=_from_number(), to=profile["phone_number"])
+    except Exception as e:
+        print(f"[SMS] test send failed for {user.id[:8]}: {e}")
+        return jsonify({"sent": False, "error": _friendly_twilio_error(e)})
+    # Deliberately NOT written to sms_log: a test must not use up today's real alert.
+    return jsonify({"sent": True, "to": _mask_phone(profile["phone_number"]), "sid": getattr(msg, "sid", "")})
