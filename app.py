@@ -116,7 +116,10 @@ def _is_maintenance_mode() -> bool:
 
 # ── Flask app ─────────────────────────────────────────────────────────────────
 app = Flask(__name__)
-_allowed_origins = ["*"]
+_allowed_origins = [o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS",
+    "https://curabook.com,https://www.curabook.com,http://localhost:3000,http://localhost:5000,http://127.0.0.1:5500",
+).split(",") if o.strip()]
 CORS(
     app,
     resources={r"/*": {"origins": _allowed_origins}},
@@ -125,13 +128,17 @@ CORS(
     methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
 )
 
+def _origin_ok(origin: str) -> bool:
+    return bool(origin) and origin in _allowed_origins
+
 def _apply_cors(response):
+    # Only our own sites may call the API from a browser. Anyone else gets no
+    # Access-Control-Allow-Origin header, so the browser blocks the response.
     origin = request.headers.get("Origin", "")
-    if origin:
+    if _origin_ok(origin):
         response.headers["Access-Control-Allow-Origin"]      = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
-    else:
-        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Vary"] = "Origin"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = (
         "Content-Type, Authorization, X-Demo-Session, X-Founder-Secret"
@@ -180,7 +187,8 @@ def check_maintenance_mode():
 
     # Maintenance is ON — allow founders through
     founder_secret = os.getenv("FOUNDER_SECRET", "")
-    if founder_secret and request.headers.get("X-Founder-Secret") == founder_secret:
+    import hmac as _hmac
+    if founder_secret and _hmac.compare_digest(request.headers.get("X-Founder-Secret", "").encode(), founder_secret.encode()):
         return None
 
     # Block everyone else with a clear maintenance message
@@ -332,9 +340,11 @@ class _CORSMiddleware:
         self.app = wsgi_app
 
     def __call__(self, environ, start_response):
-        origin = environ.get("HTTP_ORIGIN", "*")
+        origin = environ.get("HTTP_ORIGIN", "")
 
         def _start(status, headers, exc_info=None):
+            if not _origin_ok(origin):
+                return start_response(status, headers, exc_info)
             headers = [(k, v) for k, v in headers
                        if k.lower() != "access-control-allow-origin"]
             headers += [

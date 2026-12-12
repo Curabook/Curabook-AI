@@ -28,8 +28,12 @@ Register in app.py:
 ═══════════════════════════════════════════════════════════════════════════
 """
 
+import hashlib
+import hmac
 import os
 import re
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from flask import Blueprint, request, jsonify
@@ -38,6 +42,80 @@ sms_bp = Blueprint("sms", __name__)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+# ── Abuse protection for the pre-login OTP endpoints ──────────────────────────
+# Every text costs real money and these endpoints need no login, so bots can use
+# them to run up the bill (SMS pumping). Limits are in memory: fine for a small
+# number of workers, and Twilio Verify adds its own per-number limits on top.
+
+_hits: dict = {}
+_hits_lock = threading.Lock()
+_day = {"d": "", "n": 0}
+
+
+def _client_ip() -> str:
+    """The address Render's proxy saw. It appends the real client to the END of
+    X-Forwarded-For, so the last entry cannot be forged by the caller (the first can)."""
+    parts = [p.strip() for p in (request.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
+    return (parts[-1] if parts else (request.remote_addr or "unknown"))[:64]
+
+
+def _too_many(key: str, limit: int, window: int) -> bool:
+    """Count this call; True when the key has gone over `limit` inside `window` seconds."""
+    now = time.time()
+    with _hits_lock:
+        recent = [t for t in _hits.get(key, []) if now - t < window]
+        over = len(recent) >= limit
+        if not over:
+            recent.append(now)
+        _hits[key] = recent
+        if len(_hits) > 20000:                       # keep memory bounded
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > 7200][:5000]:
+                _hits.pop(k, None)
+    return over
+
+
+def _daily_cap_reached() -> bool:
+    """Hard ceiling on OTP texts per UTC day (env OTP_DAILY_CAP, default 300)."""
+    try:
+        cap = int(os.getenv("OTP_DAILY_CAP", "300"))
+    except ValueError:
+        cap = 300
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _hits_lock:
+        if _day["d"] != today:
+            _day["d"], _day["n"] = today, 0
+        if _day["n"] >= cap:
+            return True
+        _day["n"] += 1
+        return False
+
+
+# A signed receipt that "this phone passed the code check". Lets the server (not the
+# browser) mark a number as verified once the account exists.
+_PROOF_TTL = 3 * 3600
+
+
+def _proof_key() -> bytes:
+    return (os.getenv("OTP_PROOF_SECRET") or os.getenv("TWILIO_AUTH_TOKEN") or "").encode()
+
+
+def _make_proof(phone: str) -> str:
+    exp = str(int(time.time()) + _PROOF_TTL)
+    sig = hmac.new(_proof_key(), f"{phone}|{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _proof_ok(phone: str, proof: str) -> bool:
+    try:
+        exp, sig = (proof or "").split(".", 1)
+        if int(exp) < time.time() or not _proof_key():
+            return False
+        good = hmac.new(_proof_key(), f"{phone}|{exp}".encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(good, sig)
+    except Exception:
+        return False
+
 
 def _twilio():
     """Lazy-load Twilio client so app starts even if twilio not installed."""
@@ -143,6 +221,13 @@ def send_otp():
     if not normalized:
         return jsonify({"error": "Enter a valid mobile number with country code."}), 400
 
+    # Abuse limits: per caller, per number, and a hard daily ceiling
+    if _too_many("otp-ip:" + _client_ip(), 10, 3600) or _too_many("otp-ph:" + normalized, 4, 3600):
+        return jsonify({"error": "Too many code requests. Please wait a while and try again."}), 429
+    if _daily_cap_reached():
+        print("[SMS] OTP daily cap reached — blocking new sends")
+        return jsonify({"error": "We're getting a lot of sign-ups right now. Please try again later."}), 429
+
     try:
         client = _twilio()
         client.verify.v2.services(_verify_sid()) \
@@ -181,6 +266,9 @@ def verify_otp():
     if not code or not re.match(r"^\d{4,8}$", code):
         return jsonify({"verified": False, "error": "Enter the 6-digit code from your text."}), 400
 
+    if _too_many("chk-ip:" + _client_ip(), 30, 3600) or _too_many("chk-ph:" + normalized, 10, 3600):
+        return jsonify({"verified": False, "error": "Too many attempts. Please wait a while and try again."}), 429
+
     try:
         client = _twilio()
         result = client.verify.v2.services(_verify_sid()) \
@@ -188,7 +276,7 @@ def verify_otp():
             .create(to=normalized, code=code)
 
         if result.status == "approved":
-            return jsonify({"verified": True})
+            return jsonify({"verified": True, "proof": _make_proof(normalized)})
         else:
             return jsonify({"verified": False, "error": "Incorrect code. Please try again."}), 400
 
@@ -227,6 +315,8 @@ def sms_opt_in():
         return jsonify({"error": "Enter a valid mobile number with country code."}), 400
     if not re.match(r"^\d{4,8}$", code):
         return jsonify({"error": "Enter the 6-digit code from your text."}), 400
+    if _too_many("optin-u:" + str(user.id), 15, 3600):
+        return jsonify({"error": "Too many attempts. Please wait a while and try again."}), 429
 
     try:
         check = _twilio().verify.v2.services(_verify_sid()) \
@@ -258,6 +348,42 @@ def sms_opt_in():
     except Exception as e:
         err = str(e)
         print(f"[SMS] opt-in DB error: {err}")
+        if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
+            return jsonify({"error": "That number is already linked to another account."}), 409
+        return jsonify({"error": "Could not save your number. Please try again."}), 500
+
+
+# ── Confirm a phone that was verified before the account existed ─────────────
+
+@sms_bp.route("/api/sms/confirm-phone", methods=["POST"])
+def confirm_phone():
+    """
+    Email sign-up verifies the number BEFORE the account exists. Once the user is
+    signed in, the browser hands back the signed receipt from verify-otp and the
+    server saves the number as verified. The browser can no longer claim it itself.
+
+    Body: { "phone": "+15550001234", "proof": "<from verify-otp>", "timezone": "Asia/Kolkata" }
+    """
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    body  = request.get_json(silent=True) or {}
+    phone = _normalize_phone(body.get("phone", ""))
+    if not phone or not _proof_ok(phone, str(body.get("proof") or "")):
+        return jsonify({"error": "Verification expired. Please verify your number again."}), 400
+    tzname = (body.get("timezone") or "").strip()
+    now = datetime.now(timezone.utc).isoformat()
+    row = {"user_id": user.id, "phone_number": phone, "sms_opt_in": True, "sms_opt_in_at": now,
+           "phone_verified": True, "phone_verified_at": now}
+    if _valid_tz(tzname):
+        row["sms_timezone"] = tzname
+    try:
+        supabase.table("user_profiles").upsert(row, on_conflict="user_id").execute()
+        return jsonify({"success": True, "phone": _mask_phone(phone)})
+    except Exception as e:
+        err = str(e)
+        print(f"[SMS] confirm-phone DB error: {err}")
         if "idx_user_profiles_phone" in err or "duplicate key" in err.lower():
             return jsonify({"error": "That number is already linked to another account."}), 409
         return jsonify({"error": "Could not save your number. Please try again."}), 500

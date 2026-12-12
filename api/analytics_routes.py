@@ -37,6 +37,7 @@ import re
 import json
 import hashlib
 from datetime import datetime, timezone, timedelta, date
+import hmac
 from collections import defaultdict
 from flask import Blueprint, request, jsonify
 
@@ -50,7 +51,7 @@ def _auth():
     if not FOUNDER_SECRET:
         return False, "FOUNDER_SECRET not set in .env"
     provided = request.headers.get("X-Founder-Secret", "")
-    if provided != FOUNDER_SECRET:
+    if not hmac.compare_digest(provided.encode(), FOUNDER_SECRET.encode()):
         return False, "Unauthorized"
     return True, ""
 
