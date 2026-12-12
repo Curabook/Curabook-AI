@@ -108,6 +108,16 @@ def _parse_ts(v):
 _ALL_TYPES = ["cliff", "labs", "protein", "weekly"]
 
 
+def _sms_on() -> bool:
+    from services.sms_dispatch import sms_enabled
+    return sms_enabled()
+
+
+def _push_on() -> bool:
+    from services.notify import push_ready
+    return push_ready()
+
+
 def _deps():
     from app import supabase
     from services.auth import get_authenticated_user
@@ -369,7 +379,7 @@ def get_preferences():
         return jsonify({"error": "Unauthorized"}), 401
     try:
         res = supabase.table("user_profiles") \
-            .select("phone_number,sms_opt_in,phone_verified,sms_pref_hour,sms_timezone,sms_types") \
+            .select("phone_number,sms_opt_in,phone_verified,sms_pref_hour,sms_timezone,sms_types,push_opt_in") \
             .eq("user_id", user.id).limit(1).execute()
         row = (res.data or [{}])[0]
     except Exception as e:
@@ -384,6 +394,9 @@ def get_preferences():
         "hour":       8 if row.get("sms_pref_hour") is None else row.get("sms_pref_hour"),
         "timezone":   row.get("sms_timezone") or "",
         "types":      types if isinstance(types, list) else _ALL_TYPES,
+        "sms_available":  _sms_on(),
+        "push_available": _push_on(),
+        "push_on":        bool(row.get("push_opt_in")),
     })
 
 
@@ -605,6 +618,9 @@ def sms_test():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
+    if not _sms_on():
+        return jsonify({"sent": False, "error": "Text alerts are switched off for now. Alerts arrive in the app and as notifications."})
+
     now = time.time()
     hits = [t for t in _test_hits.get(user.id, []) if now - t < 3600]
     if len(hits) >= 3:
@@ -628,3 +644,128 @@ def sms_test():
         return jsonify({"sent": False, "error": _friendly_twilio_error(e)})
     # Deliberately NOT written to sms_log: a test must not use up today's real alert.
     return jsonify({"sent": True, "to": _mask_phone(profile["phone_number"]), "sid": getattr(msg, "sid", "")})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# NOTIFICATION BELL + BROWSER PUSH
+# ══════════════════════════════════════════════════════════════════════════════
+
+_push_test_hits: dict = {}
+
+
+@sms_bp.route("/api/push/key", methods=["GET"])
+def push_key():
+    """Public: the key the browser needs to subscribe. available=false until VAPID keys are set."""
+    import os
+    return jsonify({"available": _push_on(), "key": os.getenv("VAPID_PUBLIC_KEY") if _push_on() else None})
+
+
+@sms_bp.route("/api/push/subscribe", methods=["POST"])
+def push_subscribe():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    if not _push_on():
+        return jsonify({"error": "Notifications aren't switched on on the server yet."}), 503
+    b = request.get_json(silent=True) or {}
+    sub = b.get("subscription") or {}
+    keys = sub.get("keys") or {}
+    endpoint, p256dh, auth = sub.get("endpoint", ""), keys.get("p256dh", ""), keys.get("auth", "")
+    if not (endpoint.startswith("https://") and p256dh and auth and len(endpoint) < 1000):
+        return jsonify({"error": "That notification subscription isn't valid."}), 400
+    try:
+        supabase.table("push_subscriptions").upsert({
+            "user_id": user.id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
+            "user_agent": (request.headers.get("User-Agent") or "")[:200],
+        }, on_conflict="endpoint").execute()
+        # keep at most 5 devices per user (newest win)
+        rows = (supabase.table("push_subscriptions").select("id").eq("user_id", user.id)
+                .order("created_at", desc=True).execute().data or [])
+        for r in rows[5:]:
+            supabase.table("push_subscriptions").delete().eq("id", r["id"]).execute()
+        supabase.table("user_profiles").update({"push_opt_in": True}).eq("user_id", user.id).execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[PUSH] subscribe error: {e}")
+        return jsonify({"error": "Could not save your notification settings."}), 500
+
+
+@sms_bp.route("/api/push/unsubscribe", methods=["POST"])
+def push_unsubscribe():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    endpoint = (request.get_json(silent=True) or {}).get("endpoint")
+    try:
+        q = supabase.table("push_subscriptions").delete().eq("user_id", user.id)
+        (q.eq("endpoint", endpoint) if endpoint else q).execute()
+        left = supabase.table("push_subscriptions").select("id").eq("user_id", user.id).limit(1).execute().data
+        if not left:
+            supabase.table("user_profiles").update({"push_opt_in": False}).eq("user_id", user.id).execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[PUSH] unsubscribe error: {e}")
+        return jsonify({"error": "Could not update your notification settings."}), 500
+
+
+@sms_bp.route("/api/push/test", methods=["POST"])
+def push_test():
+    import time
+    from services.notify import send_push
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    now = time.time()
+    hits = [t for t in _push_test_hits.get(user.id, []) if now - t < 3600]
+    if len(hits) >= 5:
+        return jsonify({"sent": 0, "error": "You've sent a few test notifications already. Try again in an hour."}), 429
+    hits.append(now)
+    _push_test_hits[user.id] = hits
+    n = send_push(supabase, user.id, "Curabook PHI", "Notifications are working. You're all set.", tag="phi-test")
+    if not n:
+        return jsonify({"sent": 0, "error": "No device accepted the notification. Turn notifications off and on again."})
+    return jsonify({"sent": n})
+
+
+@sms_bp.route("/api/notifications", methods=["GET"])
+def list_notifications():
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        limit = max(1, min(int(request.args.get("limit", 30)), 50))
+    except ValueError:
+        limit = 30
+    try:
+        rows = (supabase.table("notifications").select("id,kind,title,body,url,created_at,read_at")
+                .eq("user_id", user.id).order("created_at", desc=True).limit(limit).execute().data or [])
+        unread = (supabase.table("notifications").select("id").eq("user_id", user.id)
+                  .is_("read_at", "null").limit(100).execute().data or [])
+        return jsonify({"notifications": rows, "unread": len(unread)})
+    except Exception as e:
+        print(f"[NOTIFY] list error: {e}")
+        return jsonify({"notifications": [], "unread": 0})
+
+
+@sms_bp.route("/api/notifications/read", methods=["POST"])
+def mark_notifications_read():
+    from datetime import datetime, timezone
+    supabase, get_user = _deps()
+    user = get_user(supabase)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    ids = (request.get_json(silent=True) or {}).get("ids")
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        q = supabase.table("notifications").update({"read_at": now}).eq("user_id", user.id).is_("read_at", "null")
+        if isinstance(ids, list) and ids:
+            q = q.in_("id", [int(i) for i in ids[:100]])
+        q.execute()
+        return jsonify({"success": True})
+    except Exception as e:
+        print(f"[NOTIFY] mark-read error: {e}")
+        return jsonify({"error": "Could not update notifications."}), 500

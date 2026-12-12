@@ -284,52 +284,78 @@ def _decide_alert(supabase, user_id: str, profile: dict,
 
 # ── Main dispatch (called by the hourly cron endpoint) ────────────────────────
 
-def dispatch_sms_alerts(supabase) -> dict:
-    sent = skipped = errors = 0
-    users: list = []
+def sms_enabled() -> bool:
+    """Master switch for text alerts. OFF unless SMS_ALERTS_ENABLED=true in the environment.
+    (Signup phone verification uses Twilio Verify and is NOT affected by this switch.)"""
+    return os.getenv("SMS_ALERTS_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
+
+def dispatch_alerts(supabase) -> dict:
+    """
+    Hourly job. For every user whose chosen hour is now, decide today's alert once and deliver it to:
+      - the in-app bell        (everyone)
+      - browser push           (users who turned it on)
+      - text message           (only if SMS_ALERTS_ENABLED=true AND the user opted in with a verified number)
+    One alert per user per local day.
+    """
+    from services.notify import (create_notification, already_notified_today, send_push, clean_body,
+                                 push_ready, PUSH_TEXT, TITLES)
+    stats = {"bell": 0, "push": 0, "sms": 0, "skipped": 0, "errors": 0}
+    use_sms = sms_enabled()
+    total = 0
+    cols = ("user_id,phone_number,phone_verified,sms_opt_in,push_opt_in,first_name,last_dose_date,glp1_status,"
+            "medication_name,goal_weight_lbs,current_weight_lbs,sms_pref_hour,sms_timezone,sms_types")
     try:
-        res = supabase.table("user_profiles") \
-            .select("user_id,phone_number,first_name,last_dose_date,glp1_status,medication_name,"
-                    "goal_weight_lbs,current_weight_lbs,sms_pref_hour,sms_timezone,sms_types") \
-            .eq("sms_opt_in", True) \
-            .eq("phone_verified", True) \
-            .not_.is_("phone_number", "null") \
-            .execute()
-        users = res.data or []
-        print(f"[SMS_DISPATCH] {len(users)} opted-in, verified users")
-
-        for profile in users:
-            user_id, phone = profile.get("user_id"), profile.get("phone_number")
-            if not user_id or not phone:
-                skipped += 1
-                continue
-            try:
-                if not _is_send_time(profile):
-                    skipped += 1
+        start = 0
+        while True:
+            res = supabase.table("user_profiles").select(cols).range(start, start + 499).execute()
+            rows = res.data or []
+            for profile in rows:
+                total += 1
+                user_id = profile.get("user_id")
+                if not user_id:
                     continue
-                tz = _tz(profile.get("sms_timezone"))
-                if _already_sent_today(supabase, user_id, tz):
-                    skipped += 1
-                    continue
-                alert = _decide_alert(supabase, user_id, profile,
-                                      today=datetime.now(tz).date(),
-                                      allowed=_allowed_types(profile))
-                if alert is None:
-                    skipped += 1
-                    continue
-                if _send(supabase, user_id, phone, alert[0], alert[1]):
-                    sent += 1
-                else:
-                    errors += 1
-            except Exception as e:
-                errors += 1
-                print(f"[SMS_DISPATCH] Error for {str(user_id)[:8]}: {e}")
-
+                try:
+                    if not _is_send_time(profile):
+                        stats["skipped"] += 1
+                        continue
+                    tz = _tz(profile.get("sms_timezone"))
+                    if already_notified_today(supabase, user_id, _local_midnight_utc(tz)):
+                        stats["skipped"] += 1
+                        continue
+                    alert = _decide_alert(supabase, user_id, profile, today=datetime.now(tz).date(),
+                                          allowed=_allowed_types(profile))
+                    if alert is None:
+                        stats["skipped"] += 1
+                        continue
+                    kind, sms_body = alert
+                    if create_notification(supabase, user_id, kind, clean_body(sms_body)):
+                        stats["bell"] += 1
+                    if profile.get("push_opt_in") and push_ready():
+                        n = send_push(supabase, user_id, TITLES.get(kind, "Curabook PHI"),
+                                      PUSH_TEXT.get(kind, PUSH_TEXT["daily_plan"]))
+                        stats["push"] += 1 if n else 0
+                    if (use_sms and profile.get("sms_opt_in") and profile.get("phone_verified")
+                            and profile.get("phone_number") and not _already_sent_today(supabase, user_id, tz)):
+                        if _send(supabase, user_id, profile["phone_number"], kind, sms_body):
+                            stats["sms"] += 1
+                        else:
+                            stats["errors"] += 1
+                except Exception as e:
+                    stats["errors"] += 1
+                    print(f"[ALERTS] Error for {str(user_id)[:8]}: {e}")
+            if len(rows) < 500:
+                break
+            start += 500
     except Exception as e:
-        print(f"[SMS_DISPATCH] Fatal: {e}")
-        return {"sent": sent, "skipped": skipped, "errors": errors, "total_eligible": 0,
+        print(f"[ALERTS] Fatal: {e}")
+        return {**stats, "sent": stats["sms"], "total_eligible": total,
                 "run_at": datetime.now(timezone.utc).isoformat(), "fatal_error": str(e)}
 
-    return {"sent": sent, "skipped": skipped, "errors": errors,
-            "total_eligible": len(users), "run_at": datetime.now(timezone.utc).isoformat()}
+    # "sent"/"total_eligible" keep the older cron response shape
+    return {**stats, "sent": stats["sms"], "total_eligible": total, "sms_enabled": use_sms,
+            "run_at": datetime.now(timezone.utc).isoformat()}
+
+
+# Older name still imported by api/cron_routes.py
+dispatch_sms_alerts = dispatch_alerts
