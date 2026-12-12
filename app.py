@@ -116,10 +116,17 @@ def _is_maintenance_mode() -> bool:
 
 # ── Flask app ─────────────────────────────────────────────────────────────────
 app = Flask(__name__)
-_allowed_origins = [o.strip() for o in os.getenv(
-    "ALLOWED_ORIGINS",
-    "https://curabook.com,https://www.curabook.com,http://localhost:3000,http://localhost:5000,http://127.0.0.1:5500",
-).split(",") if o.strip()]
+# Our own sites are ALWAYS allowed. ALLOWED_ORIGINS (comma-separated) can only ADD more
+# (for example a founder-dashboard address); a wrong value there can never lock out the app.
+_DEFAULT_ORIGINS = [
+    "https://curabook.com", "https://www.curabook.com",
+    "http://localhost:3000", "http://localhost:5000", "http://127.0.0.1:5500",
+]
+_allowed_origins = list(_DEFAULT_ORIGINS)
+for _o in os.getenv("ALLOWED_ORIGINS", "").split(","):
+    _o = _o.strip().rstrip("/")
+    if _o and _o != "*" and _o not in _allowed_origins:
+        _allowed_origins.append(_o)
 CORS(
     app,
     resources={r"/*": {"origins": _allowed_origins}},
